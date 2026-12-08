@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Foos League Ref</title>
 <meta name="claude:search" content="A foosball league app with team rosters, player stats and big team goal buttons. A referee mode watches the table through a phone camera, detects goals, runs a ten second countdown, blows a whistle and calls out the scorer like a stadium announcer, using recorded voice clips or a robot voice. Like a scoreboard, stat tracker and sports commentator in one.">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -46,13 +46,21 @@ h2{font:32px/1.05 Anton,sans-serif;margin:6px 0 12px;letter-spacing:.01em}
 .dot{width:10px;height:10px;border-radius:50%;flex:none}
 .pl{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .pl img{height:44px;flex:none}.pl .n{font:20px Anton,sans-serif;width:44px;text-align:center;flex:none}.pl .nm{flex:1;font-weight:700}.pl .nm small{display:block;color:var(--mute);font-weight:500}.pl .g{font:24px Anton,sans-serif;width:40px;text-align:right}
-.cam{position:relative;background:#000;border-radius:14px;overflow:hidden;min-height:220px}
-.cam video{display:block;width:100%;height:auto}.cam canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#stage{position:fixed;inset:0;background:#000;z-index:30;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;overscroll-behavior:none}
+#stage.off{left:-300vw;right:300vw;visibility:hidden}
+.cam{position:absolute;background:#000;overflow:hidden}
+.cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
+.cam canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 .cam .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;color:var(--mute)}
+.sbar{position:absolute;left:0;right:0;display:flex;gap:10px;align-items:center;padding:10px 12px;background:rgba(10,12,16,.88);z-index:2}
+.sbar.top{top:0;padding-top:max(10px,env(safe-area-inset-top))}.sbar.bot{bottom:0;flex-direction:column;align-items:stretch;padding-bottom:max(10px,env(safe-area-inset-bottom))}
+#guide{flex:1;font-weight:700;font-size:16px;line-height:1.3}#guide b{color:var(--hot)}
+#stBtns{margin:0;justify-content:center}#stBtns button{flex:1 1 auto}
+.sbar .status{font-size:14px;text-align:center}
 .tools{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .status{font-weight:700}.status i{font-style:normal;color:var(--hot)}
 .hint{color:var(--mute);font-size:14px}
-#cd{position:fixed;inset:0;background:rgba(5,6,8,.92);display:none;flex-direction:column;align-items:center;justify-content:center;z-index:20;text-align:center;padding:20px}
+#cd{position:fixed;inset:0;background:rgba(5,6,8,.92);display:none;flex-direction:column;align-items:center;justify-content:center;z-index:40;text-align:center;padding:20px}
 #cd.on{display:flex}
 #cdWho{font:clamp(30px,7vw,60px)/1.05 Anton,sans-serif;text-transform:uppercase}
 #cdTeam{font-weight:900;letter-spacing:.06em;text-transform:uppercase}
@@ -87,18 +95,12 @@ dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);bor
 </section>
 <section id="ref">
   <h2>Referee cam</h2>
-  <div class="cam"><video id="vid" playsinline muted></video><canvas id="ov"></canvas><div class="msg" id="camMsg">Camera off. Film from above the side of the table (phone sideways) or from one end (phone upright).</div></div>
-  <div class="tools">
-    <button class="pri" data-new>New game</button>
-    <button id="camOn">Start camera</button>
-    <button id="setField">1. Set the field</button>
-    <button id="pickBall">2. Tap the ball</button>
-    <button id="autoBtn">Auto-ref: off</button>
-    <button id="swap">Swap ends</button>
+  <div class="card">
+    <div class="tools"><button class="pri" data-new>New game</button><button id="openCam">Open camera view</button><button id="redo">Redo setup</button></div>
+    <p class="status" id="refStat2">Status: <i>not set up</i></p>
+    <label class="hint">Ball color match <input type="range" id="tol" min="20" max="120" value="55"></label>
+    <p class="hint">Film from above the side of the table (phone sideways) or from one end (phone upright). Setup is two steps, once: drag 4 dots onto the field corners, then tap the ball. Raise Ball color match if the green circle loses the ball; lower it if the circle jumps to other things.</p>
   </div>
-  <p class="status" id="refStat">Status: <i>not set up</i></p>
-  <label class="hint">Ball color match <input type="range" id="tol" min="20" max="120" value="55"></label>
-  <p class="hint">The ref watches the ball. When it vanishes into a goal mouth, it calls the goal, guesses the scorer from the last rod of the scoring team the ball passed, and starts the 10 second countdown. Tap a name during the countdown to fix the scorer.</p>
 </section>
 <section id="roster"><h2>Rosters</h2><div class="grid2"><div class="card" id="rB"></div><div class="card" id="rR"></div></div></section>
 <section id="stats"><h2>Player stats</h2>
@@ -113,6 +115,11 @@ dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);bor
     <label class="hint">Speed <input type="range" id="rate" min="0.7" max="1.4" step="0.05" value="1.05"></label></div></div>
 </section>
 </main>
+<div id="stage" class="off">
+  <div class="cam"><video id="vid" playsinline muted></video><canvas id="ov"></canvas><div class="msg" id="camMsg">Starting camera…</div></div>
+  <div class="sbar top"><div id="guide"></div><button id="stClose" aria-label="Close camera view">Close</button></div>
+  <div class="sbar bot"><div class="status" id="refStat">Status: <i>not set up</i></div><div class="tools" id="stBtns"></div></div>
+</div>
 <div id="cd"><div id="cdTeam"></div><div id="cdWho"></div><div id="cdNum">10</div><div class="hint" id="cdHint"></div><div class="tools"><button id="cdSkip">Skip countdown</button><button id="cdUndo">Undo goal</button></div></div>
 <dialog id="dlg"><p id="dlgTxt"></p><div class="tools"><button class="pri" id="dlgYes">Yes</button><button id="dlgNo">Cancel</button></div></dialog>
 <dialog id="pick"><h3 id="pickT">Who scored?</h3><div class="chips" id="pickChips"></div><div class="tools"><button id="pickNo">Cancel</button></div></dialog>
@@ -268,29 +275,48 @@ try{const o=JSON.parse(localStorage.getItem(KEY+'.ref'))||{};Object.assign(ref,o
 const saveRef=()=>{try{localStorage.setItem(KEY+'.ref',JSON.stringify({quad:ref.quad,col:ref.col,swap:ref.swap}))}catch(e){}};
 const vid=$('#vid'),ov=$('#ov'),ox=ov.getContext('2d'),work=document.createElement('canvas'),wx=work.getContext('2d',{willReadFrequently:true});
 let wake=null;
-const stat=t=>$('#refStat').innerHTML='Status: <i>'+esc(t)+'</i>';
+const stat=t=>{$('#refStat').innerHTML=$('#refStat2').innerHTML='Status: <i>'+esc(t)+'</i>'};
 const portrait=()=>vid.videoHeight>vid.videoWidth;
 const ready=()=>ref.quad&&ref.col;
 async function camStart(){if(vid.srcObject)return true;try{
  const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280}},audio:false});
- vid.srcObject=st;await vid.play();$('#camMsg').style.display='none';stat(ready()?'camera on':'drag a box around the field, then tap the ball');
+ vid.srcObject=st;await vid.play();$('#camMsg').style.display='none';stat(ready()?'camera on':'not set up yet');
  try{wake=await navigator.wakeLock.request('screen')}catch(e){}
  requestAnimationFrame(loop);return true}catch(e){$('#camMsg').textContent='The camera is blocked here. Open the app from its own web address. The team Goal buttons still work.';stat('camera unavailable');return false}}
-$('#camOn').onclick=camStart;
 let pending=false;
-function setAuto(on){ref.auto=on;ref.state=on?'wait':'off';ref.hist=[];$('#autoBtn').textContent='Auto-ref: '+(on?'ON':'off')}
+function setAuto(on){ref.auto=on;ref.state=on?'wait':'off';ref.hist=[];if(typeof ui==='function')ui()}
 function beginAuto(){setAuto(true);stat('watching for goals');playQueue([['welcome','Welcome to the Foos League. Let us play!']],whistle)}
+// ---- full-screen camera view with a 2-step guided setup ----
+const stage=$('#stage');
+function openStage(){stage.classList.remove('off');ui()}
+function closeStage(){stage.classList.add('off');ref.mode=ready()?'':ref.mode;pending=false}
+function startSetup(){if(!ref.quad)ref.quad=[[.15,.12],[.85,.12],[.85,.88],[.15,.88]];ref.mode='corners';LUT=null;openStage()}
+function ui(){const g=$('#guide'),B=$('#stBtns');let h='',btn='';
+ if(ref.mode==='corners'){h='<b>Step 1 of 2.</b> Drag the 4 yellow dots onto the 4 corners of the playing field. Make sure the BLUE GOAL and RED GOAL labels sit at the right ends.';
+  btn='<button data-a="swap">Swap ends</button><button class="pri" data-a="next">Next: the ball</button>'}
+ else if(ref.mode==='ball'){h='<b>Step 2 of 2.</b> Set the ball out in the open and tap it. A green circle should stick to it.';
+  btn='<button data-a="back">Back</button><button class="pri" data-a="start"'+(ref.col?'':' disabled')+'>'+(pending?'Start game':'Done')+'</button>'}
+ else{h=ref.auto?'Watching for goals. Leave this screen open.':'Camera view';
+  btn='<button data-a="redo">Redo setup</button><button data-a="swap">Swap ends</button><button data-a="auto">Auto-ref: '+(ref.auto?'ON':'off')+'</button><button data-a="undo">Undo goal</button>'}
+ g.innerHTML=h;B.innerHTML=btn}
+$('#stBtns').onclick=e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
+ if(a==='swap'){ref.swap=!ref.swap;saveRef();LUT=null;stat(endsTxt())}
+ else if(a==='next'){saveRef();ref.mode='ball';stat('tap the ball')}
+ else if(a==='back'){ref.mode='corners'}
+ else if(a==='start'){ref.mode='';saveRef();if(pending){pending=false;beginAuto()}else stat('setup saved')}
+ else if(a==='redo'){setAuto(false);startSetup()}
+ else if(a==='auto'){if(ready()){setAuto(!ref.auto);stat(ref.auto?'watching for goals':'paused')}}
+ else if(a==='undo')undo();
+ ui()};
+$('#stClose').onclick=closeStage;
+$('#openCam').onclick=async()=>{openStage();await camStart();if(!ready())startSetup();ui()};
+$('#redo').onclick=async()=>{setAuto(false);startSetup();await camStart();ui()};
 document.querySelectorAll('[data-new]').forEach(b=>b.onclick=async()=>{ac().resume&&ac().resume();
  if(S.cur.goals.length)S.matches.push(S.cur);S.cur=newMatch();save();render();
- document.querySelector('#tabs [data-t="ref"]').click();
- const ok=await camStart();if(!ok){playQueue([['welcome','Welcome to the Foos League. Let us play!']],whistle);return}
- if(!ready()){pending=true;ref.mode='field';stat('one-time setup: drag a box around the field');return}
- beginAuto()});
-$('#setField').onclick=()=>{ref.mode='field';stat('drag a box around the playing field')};
-$('#pickBall').onclick=()=>{ref.mode='ball';stat('tap the ball on screen')};
-$('#autoBtn').onclick=()=>{if(!ready()){stat('set the field and ball color first');return}setAuto(!ref.auto);stat(ref.auto?'watching for goals':'paused')};
+ openStage();const ok=await camStart();if(!ok){closeStage();playQueue([['welcome','Welcome to the Foos League. Let us play!']],whistle);return}
+ if(!ready()){pending=true;startSetup();ui();return}
+ ref.mode='';beginAuto();ui()});
 const endsTxt=()=>portrait()?(ref.swap?'blue goal at the bottom':'blue goal at the top'):(ref.swap?'blue goal on the right':'blue goal on the left');
-$('#swap').onclick=()=>{ref.swap=!ref.swap;saveRef();LUT=null;stat(endsTxt())};
 
 // ---- perspective math ----
 function solve(A,b){const n=b.length;for(let i=0;i<n;i++){let m=i;for(let r=i+1;r<n;r++)if(Math.abs(A[r][i])>Math.abs(A[m][i]))m=r;[A[i],A[m]]=[A[m],A[i]];[b[i],b[m]]=[b[m],b[i]];
@@ -329,17 +355,16 @@ function scan(){if(!vid.videoWidth)return null;if(!LUT||LUT.key!==lutKey())build
  ref.men=men;
  if(n<2)return null;const ix=(L.x0+sx/n+.5)/L.W,iy=(L.y0+sy/n+.5)/L.H,[u,v]=hap(L.toUV,ix,iy);return{x:u,y:v,ix,iy,n}}
 
-// ---- touch: drag a box, nudge any corner dot, or tap the ball ----
+// ---- touch: drag corner dots (step 1) or tap the ball (step 2) ----
 const rel=e=>{const r=ov.getBoundingClientRect();const c=v=>Math.max(0,Math.min(1,v));return{x:c((e.clientX-r.left)/r.width),y:c((e.clientY-r.top)/r.height)}};
-let drag=null,grab=-1;
-function nearCorner(p){if(!ref.quad)return-1;const r=ov.getBoundingClientRect();let bi=-1,bd=30;ref.quad.forEach((q,i)=>{const d=Math.hypot((q[0]-p.x)*r.width,(q[1]-p.y)*r.height);if(d<bd){bd=d;bi=i}});return bi}
-ov.onpointerdown=e=>{const p=rel(e);try{ov.setPointerCapture(e.pointerId)}catch(_){}
- const c=nearCorner(p);if(c>=0&&ref.mode!=='field'){grab=c;return}
- if(ref.mode==='field'){drag=p;ref.quad=[[p.x,p.y],[p.x,p.y],[p.x,p.y],[p.x,p.y]];return}
- if(ref.mode==='ball'){work.width=vid.videoWidth;work.height=vid.videoHeight;wx.drawImage(vid,0,0);const d=wx.getImageData(Math.floor(p.x*work.width)-2,Math.floor(p.y*work.height)-2,5,5).data;let r=0,g=0,b=0;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2]}ref.col=[r/25,g/25,b/25];ref.mode='';saveRef();if(pending){pending=false;beginAuto()}else stat('ball color saved')}};
-ov.onpointermove=e=>{const p=rel(e);if(grab>=0){ref.quad[grab]=[p.x,p.y]}else if(drag){const a=drag,x0=Math.min(a.x,p.x),x1=Math.max(a.x,p.x),y0=Math.min(a.y,p.y),y1=Math.max(a.y,p.y);ref.quad=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]]}};
-ov.onpointerup=()=>{if(grab>=0){grab=-1;saveRef();stat(pending?'corner moved. Now tap the ball':'corner moved')}
- else if(drag){drag=null;ref.mode=pending?'ball':'';saveRef();stat('field set ('+endsTxt()+'). If the table looks angled, drag the 4 corner dots onto the field corners. Then tap the ball')}};
+let grab=-1;
+function nearCorner(p){if(!ref.quad)return-1;const r=ov.getBoundingClientRect();let bi=-1,bd=60;ref.quad.forEach((q,i)=>{const d=Math.hypot((q[0]-p.x)*r.width,(q[1]-p.y)*r.height);if(d<bd){bd=d;bi=i}});return bi}
+['touchstart','touchmove','gesturestart','contextmenu','selectstart','dblclick'].forEach(t=>stage.addEventListener(t,e=>{if(e.target===ov||t==='contextmenu'||t==='selectstart'||t==='gesturestart')e.preventDefault()},{passive:false}));
+ov.onpointerdown=e=>{e.preventDefault();const p=rel(e);try{ov.setPointerCapture(e.pointerId)}catch(_){}
+ if(ref.mode==='corners'){grab=nearCorner(p);return}
+ if(ref.mode==='ball'){work.width=vid.videoWidth;work.height=vid.videoHeight;wx.drawImage(vid,0,0);const X=Math.floor(p.x*work.width),Y=Math.floor(p.y*work.height),d=wx.getImageData(X-2,Y-2,5,5).data;let r=0,g=0,b=0;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2]}ref.col=[r/25,g/25,b/25];saveRef();stat('ball color saved. Is the green circle on the ball? Tap again if not');ui()}};
+ov.onpointermove=e=>{if(grab>=0){e.preventDefault();const p=rel(e);ref.quad[grab]=[p.x,p.y]}};
+ov.onpointerup=ov.onpointercancel=()=>{if(grab>=0){grab=-1;saveRef();LUT=null}};
 
 // ---- who touched it last ----
 function manIndex(k,ys,y){const n=RODN[k];
@@ -362,14 +387,15 @@ function scorerFromHistory(team){const now=performance.now();let best=null,bs=9;
 
 // ---- every frame ----
 function loop(){if(!vid.srcObject)return;requestAnimationFrame(loop);
- const cam=$('.cam');if(vid.videoWidth){const mw=Math.round(innerHeight*.72*vid.videoWidth/vid.videoHeight);cam.style.maxWidth=mw+'px';cam.style.marginInline='auto'}
+ if(vid.videoWidth){const cam=$('.cam'),t=$('.sbar.top').offsetHeight,bt=$('.sbar.bot').offsetHeight,AW=innerWidth,AH=Math.max(100,innerHeight-t-bt),ar=vid.videoWidth/vid.videoHeight;
+  let w=AW,h=w/ar;if(h>AH){h=AH;w=h*ar}cam.style.width=w+'px';cam.style.height=h+'px';cam.style.left=(AW-w)/2+'px';cam.style.top=(t+(AH-h)/2)+'px'}
  ov.width=ov.clientWidth;ov.height=ov.clientHeight;ox.clearRect(0,0,ov.width,ov.height);if(!ref.quad||!vid.videoWidth)return;
  const OW=ov.width,OH=ov.height,{toImg}=maps(),P2=(u,v)=>{const[x,y]=hap(toImg,u,v);return[x*OW,y*OH]};
  const line=(a,b,c,w)=>{ox.strokeStyle=c;ox.lineWidth=w;ox.beginPath();ox.moveTo(...P2(...a));ox.lineTo(...P2(...b));ox.stroke()};
  ox.fillStyle='rgba(255,210,58,.08)';ox.strokeStyle='#ffd23a';ox.lineWidth=2;ox.beginPath();ref.quad.forEach(([x,y],i)=>i?ox.lineTo(x*OW,y*OH):ox.moveTo(x*OW,y*OH));ox.closePath();ox.fill();ox.stroke();
  for(let k=1;k<=8;k++)line([(k-.5)/8,0],[(k-.5)/8,1],RODT[k]==='B'?'rgba(80,120,255,.75)':'rgba(255,80,80,.75)',2);
  [[0,'#4f74ff','BLUE GOAL'],[1,'#ff5a5a','RED GOAL']].forEach(([u,c,t])=>{line([u,.3],[u,.7],c,6);const[x,y]=P2(u===0?.06:.94,.5);ox.font='bold 12px Archivo,sans-serif';ox.fillStyle=c;ox.textAlign='center';ox.fillText(t,x,y)});
- ref.quad.forEach(([x,y])=>{ox.fillStyle='#ffd23a';ox.beginPath();ox.arc(x*OW,y*OH,9,0,7);ox.fill();ox.strokeStyle='#000';ox.lineWidth=2;ox.stroke()});
+ const big=ref.mode==='corners';ref.quad.forEach(([x,y])=>{ox.fillStyle=big?'rgba(255,210,58,.35)':'transparent';ox.beginPath();ox.arc(x*OW,y*OH,big?26:0,0,7);ox.fill();ox.fillStyle='#ffd23a';ox.beginPath();ox.arc(x*OW,y*OH,big?11:6,0,7);ox.fill();ox.strokeStyle='#000';ox.lineWidth=2;ox.stroke()});
  if(!ref.col)return;const b=scan(),now=performance.now();
  if(ref.men)for(let k=1;k<=8;k++)(ref.men[k]||[]).forEach(v=>{const[x,y]=P2((k-.5)/8,v);ox.fillStyle=RODT[k]==='B'?'#6f8dff':'#ff6b6b';ox.beginPath();ox.arc(x,y,5,0,7);ox.fill()});
  if(b){ox.strokeStyle='#4ee07a';ox.lineWidth=3;ox.beginPath();ox.arc(b.ix*OW,b.iy*OH,12,0,7);ox.stroke();
