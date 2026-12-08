@@ -85,11 +85,11 @@ dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);bor
 </section>
 <section id="ref">
   <h2>Referee cam</h2>
-  <div class="cam"><video id="vid" playsinline muted></video><canvas id="ov"></canvas><div class="msg" id="camMsg">Camera off. Mount the phone straight above the table, blue goal on the left.</div></div>
+  <div class="cam"><video id="vid" playsinline muted></video><canvas id="ov"></canvas><div class="msg" id="camMsg">Camera off. Film from above the side of the table (phone sideways) or from one end (phone upright).</div></div>
   <div class="tools">
     <button class="pri" data-new>New game</button>
     <button id="camOn">Start camera</button>
-    <button id="setField">1. Drag the field box</button>
+    <button id="setField">1. Set the field</button>
     <button id="pickBall">2. Tap the ball</button>
     <button id="autoBtn">Auto-ref: off</button>
     <button id="swap">Swap ends</button>
@@ -256,17 +256,24 @@ $('#voiceSel').onchange=e=>{S.voice=e.target.value;save()};$('#rate').value=S.ra
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('main section').forEach(s=>s.classList.toggle('on',s.id===b.dataset.t))};
 
 // ---------- referee camera ----------
-const ref={state:'off',auto:false,field:null,col:null,swap:false,hist:[],lastSeen:0,mode:''};
-try{Object.assign(ref,JSON.parse(localStorage.getItem(KEY+'.ref'))||{});ref.state='off';ref.auto=false;ref.hist=[]}catch(e){}
-const saveRef=()=>{try{localStorage.setItem(KEY+'.ref',JSON.stringify({field:ref.field,col:ref.col,swap:ref.swap}))}catch(e){}};
+// The field is 4 corner dots on the camera image. A perspective map turns any camera pixel into
+// table spots: u runs goal to goal (0 = blue goal, 1 = red goal), v runs across the table
+// (same top-to-bottom order as the card backs). Works from the side (landscape) or from an end (portrait).
+const ref={state:'off',auto:false,quad:null,col:null,swap:false,hist:[],lastSeen:0,mode:''};
+try{const o=JSON.parse(localStorage.getItem(KEY+'.ref'))||{};Object.assign(ref,o);
+ if(!ref.quad&&o.field){const f=o.field;ref.quad=[[f.x,f.y],[f.x+f.w,f.y],[f.x+f.w,f.y+f.h],[f.x,f.y+f.h]]}
+ ref.state='off';ref.auto=false;ref.hist=[]}catch(e){}
+const saveRef=()=>{try{localStorage.setItem(KEY+'.ref',JSON.stringify({quad:ref.quad,col:ref.col,swap:ref.swap}))}catch(e){}};
 const vid=$('#vid'),ov=$('#ov'),ox=ov.getContext('2d'),work=document.createElement('canvas'),wx=work.getContext('2d',{willReadFrequently:true});
 let wake=null;
 const stat=t=>$('#refStat').innerHTML='Status: <i>'+esc(t)+'</i>';
+const portrait=()=>vid.videoHeight>vid.videoWidth;
+const ready=()=>ref.quad&&ref.col;
 async function camStart(){if(vid.srcObject)return true;try{
  const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280}},audio:false});
- vid.srcObject=st;await vid.play();$('#camMsg').style.display='none';stat(ref.field&&ref.col?'camera on':'drag the field box, then tap the ball');
+ vid.srcObject=st;await vid.play();$('#camMsg').style.display='none';stat(ready()?'camera on':'drag a box around the field, then tap the ball');
  try{wake=await navigator.wakeLock.request('screen')}catch(e){}
- requestAnimationFrame(loop);return true}catch(e){$('#camMsg').textContent='The camera is blocked here. Open the app from your Netlify address. The team Goal buttons still work.';stat('camera unavailable');return false}}
+ requestAnimationFrame(loop);return true}catch(e){$('#camMsg').textContent='The camera is blocked here. Open the app from its own web address. The team Goal buttons still work.';stat('camera unavailable');return false}}
 $('#camOn').onclick=camStart;
 let pending=false;
 function setAuto(on){ref.auto=on;ref.state=on?'wait':'off';ref.hist=[];$('#autoBtn').textContent='Auto-ref: '+(on?'ON':'off')}
@@ -275,43 +282,68 @@ document.querySelectorAll('[data-new]').forEach(b=>b.onclick=async()=>{ac().resu
  if(S.cur.goals.length)S.matches.push(S.cur);S.cur=newMatch();save();render();
  document.querySelector('#tabs [data-t="ref"]').click();
  const ok=await camStart();if(!ok){playQueue([['welcome','Welcome to the Foos League. Let us play!']],whistle);return}
- if(!ref.field||!ref.col){pending=true;ref.mode='field';stat('one-time setup: drag a box around the field');return}
+ if(!ready()){pending=true;ref.mode='field';stat('one-time setup: drag a box around the field');return}
  beginAuto()});
 $('#setField').onclick=()=>{ref.mode='field';stat('drag a box around the playing field')};
 $('#pickBall').onclick=()=>{ref.mode='ball';stat('tap the ball on screen')};
-$('#autoBtn').onclick=()=>{if(!ref.field||!ref.col){stat('set the field and ball color first');return}setAuto(!ref.auto);stat(ref.auto?'watching for goals':'paused')};
-$('#swap').onclick=()=>{ref.swap=!ref.swap;saveRef();stat(ref.swap?'blue goal on the right':'blue goal on the left')};
-const rel=e=>{const r=ov.getBoundingClientRect();const c=v=>Math.max(0,Math.min(1,v));return{x:c((e.clientX-r.left)/r.width),y:c((e.clientY-r.top)/r.height)}};
-let drag=null;
-ov.onpointerdown=e=>{const p=rel(e);if(ref.mode==="field"){try{ov.setPointerCapture(e.pointerId)}catch(_){}drag=p;ref.field={x:p.x,y:p.y,w:0,h:0}}
- else if(ref.mode==='ball'){work.width=vid.videoWidth;work.height=vid.videoHeight;wx.drawImage(vid,0,0);const d=wx.getImageData(Math.floor(p.x*work.width)-2,Math.floor(p.y*work.height)-2,5,5).data;let r=0,g=0,b=0;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2]}ref.col=[r/25,g/25,b/25];ref.mode='';saveRef();if(pending){pending=false;beginAuto()}else stat('ball color saved')}};
-ov.onpointermove=e=>{if(drag){const p=rel(e);ref.field={x:Math.min(p.x,drag.x),y:Math.min(p.y,drag.y),w:Math.abs(p.x-drag.x),h:Math.abs(p.y-drag.y)}}};
-ov.onpointerup=()=>{if(drag){drag=null;ref.mode=pending?'ball':'';saveRef();stat('field saved, now tap the ball')}};
-const W=200;
-function findBall(){const f=ref.field,vw=vid.videoWidth,vh=vid.videoHeight;if(!vw)return null;const H=Math.round(W*vh/vw);work.width=W;work.height=H;wx.drawImage(vid,0,0,W,H);
- const x0=Math.floor(f.x*W),y0=Math.floor(f.y*H),w=Math.ceil(f.w*W),h=Math.ceil(f.h*H);if(w<4||h<4)return null;
- const d=wx.getImageData(x0,y0,w,h).data,[cr,cg,cb]=ref.col,tol=+$('#tol').value;let n=0,sx=0,sy=0;
- for(let i=0,p=0;i<d.length;i+=4,p++){const dr=d[i]-cr,dg=d[i+1]-cg,db=d[i+2]-cb;if(dr*dr+dg*dg+db*db<tol*tol){n++;sx+=p%w;sy+=Math.floor(p/w)}}
- ref.men=findMen(d,w,h);
- if(n<3)return null;let x=sx/n/w,y=sy/n/h;if(ref.swap){x=1-x;y=1-y}return{x,y,n}}
-// find the little men on every rod by jersey color, top to bottom (same order as the card backs)
+$('#autoBtn').onclick=()=>{if(!ready()){stat('set the field and ball color first');return}setAuto(!ref.auto);stat(ref.auto?'watching for goals':'paused')};
+const endsTxt=()=>portrait()?(ref.swap?'blue goal at the bottom':'blue goal at the top'):(ref.swap?'blue goal on the right':'blue goal on the left');
+$('#swap').onclick=()=>{ref.swap=!ref.swap;saveRef();LUT=null;stat(endsTxt())};
+
+// ---- perspective math ----
+function solve(A,b){const n=b.length;for(let i=0;i<n;i++){let m=i;for(let r=i+1;r<n;r++)if(Math.abs(A[r][i])>Math.abs(A[m][i]))m=r;[A[i],A[m]]=[A[m],A[i]];[b[i],b[m]]=[b[m],b[i]];
+  for(let r=i+1;r<n;r++){const f=A[r][i]/A[i][i];for(let c=i;c<n;c++)A[r][c]-=f*A[i][c];b[r]-=f*b[i]}}
+ const x=new Array(n);for(let i=n-1;i>=0;i--){let s=b[i];for(let c=i+1;c<n;c++)s-=A[i][c]*x[c];x[i]=s/A[i][i]}return x}
+function homog(src,dst){const A=[],b=[];for(let i=0;i<4;i++){const[x,y]=src[i],[u,v]=dst[i];
+  A.push([x,y,1,0,0,0,-u*x,-u*y]);b.push(u);A.push([0,0,0,x,y,1,-v*x,-v*y]);b.push(v)}
+ const h=solve(A,b);return[...h,1]}
+const hap=(H,x,y)=>{const w=H[6]*x+H[7]*y+H[8];return[(H[0]*x+H[1]*y+H[2])/w,(H[3]*x+H[4]*y+H[5])/w]};
+// which table spot each box corner (TL,TR,BR,BL) is
+function cornerUV(){let c=portrait()?[[0,1],[0,0],[1,0],[1,1]]:[[0,0],[1,0],[1,1],[0,1]];
+ if(ref.swap)c=c.map(([u,v])=>[1-u,1-v]);return c}
+function maps(){const q=ref.quad,uv=cornerUV();return{toUV:homog(q,uv),toImg:homog(uv,q)}}
+
+// ---- per-pixel lookup, rebuilt when the box, camera shape or ends change ----
+let LUT=null;const VB=64,LONG=320;
+function buildLUT(){const vw=vid.videoWidth,vh=vid.videoHeight,sc=LONG/Math.max(vw,vh),W=Math.round(vw*sc),H=Math.round(vh*sc);
+ const q=ref.quad,{toUV}=maps(),xs=q.map(p=>p[0]*W),ys=q.map(p=>p[1]*H);
+ const x0=Math.max(0,Math.floor(Math.min(...xs))),x1=Math.min(W-1,Math.ceil(Math.max(...xs))),y0=Math.max(0,Math.floor(Math.min(...ys))),y1=Math.min(H-1,Math.ceil(Math.max(...ys)));
+ const bw=x1-x0+1,bh=y1-y0+1,idx=[],rod=[],bin=[];
+ for(let y=0;y<bh;y++)for(let x=0;x<bw;x++){const[u,v]=hap(toUV,(x0+x+.5)/W,(y0+y+.5)/H);if(u<-.02||u>1.02||v<-.02||v>1.02)continue;
+  idx.push(y*bw+x);let k=0;const kk=Math.round(u*8+.5);if(kk>=1&&kk<=8&&Math.abs(u-(kk-.5)/8)<.035)k=kk;rod.push(k);bin.push(Math.max(0,Math.min(VB-1,Math.floor(v*VB))))}
+ LUT={key:lutKey(),W,H,x0,y0,bw,bh,idx:Int32Array.from(idx),rod:Uint8Array.from(rod),bin:Uint8Array.from(bin),toUV}}
+const lutKey=()=>JSON.stringify([ref.quad,ref.swap,vid.videoWidth,vid.videoHeight]);
+
 const isTeam=(r,g,b,t)=>t==='R'?(r>120&&r>g*1.8&&r>b*1.8):(b>110&&b>r*1.5&&b>g*1.25);
-function findMen(d,w,h){const men={};
- for(let k=1;k<=8;k++){const t=RODT[k];let cx=(k-.5)/8;if(ref.swap)cx=1-cx;const x0=Math.max(0,Math.floor((cx-.035)*w)),x1=Math.min(w-1,Math.ceil((cx+.035)*w));
-  const prof=new Array(h).fill(0);
-  for(let y=0;y<h;y++)for(let x=x0;x<=x1;x++){const i=(y*w+x)*4;if(isTeam(d[i],d[i+1],d[i+2],t))prof[y]++}
-  const runs=[];let st=-1,mass=0,acc=0;
-  for(let y=0;y<=h;y++){const on=y<h&&prof[y]>=1;if(on){if(st<0){st=y;mass=0;acc=0}mass+=prof[y];acc+=prof[y]*y}else if(st>=0){if(mass>=3)runs.push(acc/mass/h);st=-1}}
-  let ys=runs.map(y=>ref.swap?1-y:y).sort((a,b)=>a-b);
-  // merge blobs closer than a man's width
-  const m=[];ys.forEach(y=>{if(m.length&&y-m[m.length-1]<.04)m[m.length-1]=(m[m.length-1]+y)/2;else m.push(y)});
-  men[k]=m}
- return men}
+function scan(){if(!vid.videoWidth)return null;if(!LUT||LUT.key!==lutKey())buildLUT();const L=LUT;
+ work.width=L.W;work.height=L.H;wx.drawImage(vid,0,0,L.W,L.H);const d=wx.getImageData(L.x0,L.y0,L.bw,L.bh).data;
+ const[cr,cg,cb]=ref.col,t2=(+$('#tol').value)**2;let n=0,sx=0,sy=0;const prof={};for(let k=1;k<=8;k++)prof[k]=new Uint16Array(VB);
+ for(let j=0;j<L.idx.length;j++){const p=L.idx[j],i=p*4,r=d[i],g=d[i+1],b=d[i+2];
+  const dr=r-cr,dg=g-cg,db=b-cb;if(dr*dr+dg*dg+db*db<t2){n++;sx+=p%L.bw;sy+=(p/L.bw)|0}
+  const k=L.rod[j];if(k&&isTeam(r,g,b,RODT[k]))prof[k][L.bin[j]]++}
+ const men={};for(let k=1;k<=8;k++){const pr=prof[k],runs=[];let st=-1,mass=0,acc=0;
+  for(let y=0;y<=VB;y++){const on=y<VB&&pr[y]>0;if(on){if(st<0){st=y;mass=0;acc=0}mass+=pr[y];acc+=pr[y]*(y+.5)}else if(st>=0){if(mass>=2)runs.push(acc/mass/VB);st=-1}}
+  const m=[];runs.forEach(v=>{if(m.length&&v-m[m.length-1]<.04)m[m.length-1]=(m[m.length-1]+v)/2;else m.push(v)});men[k]=m}
+ ref.men=men;
+ if(n<2)return null;const ix=(L.x0+sx/n+.5)/L.W,iy=(L.y0+sy/n+.5)/L.H,[u,v]=hap(L.toUV,ix,iy);return{x:u,y:v,ix,iy,n}}
+
+// ---- touch: drag a box, nudge any corner dot, or tap the ball ----
+const rel=e=>{const r=ov.getBoundingClientRect();const c=v=>Math.max(0,Math.min(1,v));return{x:c((e.clientX-r.left)/r.width),y:c((e.clientY-r.top)/r.height)}};
+let drag=null,grab=-1;
+function nearCorner(p){if(!ref.quad)return-1;const r=ov.getBoundingClientRect();let bi=-1,bd=30;ref.quad.forEach((q,i)=>{const d=Math.hypot((q[0]-p.x)*r.width,(q[1]-p.y)*r.height);if(d<bd){bd=d;bi=i}});return bi}
+ov.onpointerdown=e=>{const p=rel(e);try{ov.setPointerCapture(e.pointerId)}catch(_){}
+ const c=nearCorner(p);if(c>=0&&ref.mode!=='field'){grab=c;return}
+ if(ref.mode==='field'){drag=p;ref.quad=[[p.x,p.y],[p.x,p.y],[p.x,p.y],[p.x,p.y]];return}
+ if(ref.mode==='ball'){work.width=vid.videoWidth;work.height=vid.videoHeight;wx.drawImage(vid,0,0);const d=wx.getImageData(Math.floor(p.x*work.width)-2,Math.floor(p.y*work.height)-2,5,5).data;let r=0,g=0,b=0;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2]}ref.col=[r/25,g/25,b/25];ref.mode='';saveRef();if(pending){pending=false;beginAuto()}else stat('ball color saved')}};
+ov.onpointermove=e=>{const p=rel(e);if(grab>=0){ref.quad[grab]=[p.x,p.y]}else if(drag){const a=drag,x0=Math.min(a.x,p.x),x1=Math.max(a.x,p.x),y0=Math.min(a.y,p.y),y1=Math.max(a.y,p.y);ref.quad=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]]}};
+ov.onpointerup=()=>{if(grab>=0){grab=-1;saveRef();stat(pending?'corner moved. Now tap the ball':'corner moved')}
+ else if(drag){drag=null;ref.mode=pending?'ball':'';saveRef();stat('field set ('+endsTxt()+'). If the table looks angled, drag the 4 corner dots onto the field corners. Then tap the ball')}};
+
+// ---- who touched it last ----
 function manIndex(k,ys,y){const n=RODN[k];
  if(!ys||!ys.length)return Math.min(n-1,Math.floor(y*n));
  let bi=0;ys.forEach((my,i)=>{if(Math.abs(my-y)<Math.abs(ys[bi]-y))bi=i});
  const m=Math.min(ys.length,n);if(m===n)return bi;
- // some men are hidden off the field edge: figure out which end they went off
  const sp=m>=2?(ys[m-1]-ys[0])/(m-1):1/n;let bj=0,bv=1e9;
  for(let j=0;j<=n-m;j++){const top=ys[0]-j*sp,bot=ys[m-1]+(n-m-j)*sp;const v=(j>0?Math.max(0,top+.02):0)+(n-m-j>0?Math.max(0,.98-bot):0);if(v<bv){bv=v;bj=j}}
  return Math.min(n-1,bj+bi)}
@@ -319,20 +351,26 @@ function scorerFromHistory(team){const now=performance.now();let best=null,bs=9;
  for(let i=ref.hist.length-1;i>=0;i--){const h=ref.hist[i];if(now-h.t>3500)break;
   for(let k=1;k<=8;k++){if(RODT[k]!==team)continue;const dx=Math.abs(h.x-(k-.5)/8);if(dx>.05)continue;
    const ys=h.men&&h.men[k];const idx=manIndex(k,ys,h.y);const dy=ys&&ys.length?Math.min(...ys.map(my=>Math.abs(my-h.y))):.05;
-   if(dx<.05&&dy<.09){const p=P.find(p=>p.rod===k&&p.idx===idx);if(p)return p.id}
+   if(dy<.09){const p=P.find(p=>p.rod===k&&p.idx===idx);if(p)return p.id}
    const sc=dx+dy;if(sc<bs){bs=sc;best=P.find(p=>p.rod===k&&p.idx===idx)}}}
  if(best)return best.id;
  let bd=9;for(let i=ref.hist.length-1;i>=0;i--){const h=ref.hist[i];if(now-h.t>3500)break;
   for(let k=1;k<=8;k++){if(RODT[k]!==team)continue;const d=Math.abs(h.x-(k-.5)/8);if(d<bd){bd=d;const idx=manIndex(k,h.men&&h.men[k],h.y);best=P.find(p=>p.rod===k&&p.idx===idx)}}}
  return best?best.id:null}
+
+// ---- every frame ----
 function loop(){if(!vid.srcObject)return;requestAnimationFrame(loop);
- ov.width=ov.clientWidth;ov.height=ov.clientHeight;ox.clearRect(0,0,ov.width,ov.height);const f=ref.field;
- if(f){ox.strokeStyle='#ffd23a';ox.lineWidth=2;ox.strokeRect(f.x*ov.width,f.y*ov.height,f.w*ov.width,f.h*ov.height);
-  for(let k=1;k<=8;k++){const fx=ref.swap?1-(k-.5)/8:(k-.5)/8;ox.strokeStyle=RODT[k]==='B'?'rgba(80,120,255,.7)':'rgba(255,80,80,.7)';const X=(f.x+fx*f.w)*ov.width;ox.beginPath();ox.moveTo(X,f.y*ov.height);ox.lineTo(X,(f.y+f.h)*ov.height);ox.stroke()}
-  ox.fillStyle='rgba(255,210,58,.25)';[0,1].forEach(s=>ox.fillRect((f.x+s*f.w*.97)*ov.width,(f.y+f.h*.3)*ov.height,f.w*.03*ov.width,f.h*.4*ov.height))}
- if(!f||!ref.col)return;const b=findBall(),now=performance.now();
- if(ref.men)for(let k=1;k<=8;k++){const fx=(k-.5)/8;(ref.men[k]||[]).forEach(my=>{const X=ref.swap?1-fx:fx,Y=ref.swap?1-my:my;ox.fillStyle=RODT[k]==='B'?'#6f8dff':'#ff6b6b';ox.beginPath();ox.arc((f.x+X*f.w)*ov.width,(f.y+Y*f.h)*ov.height,5,0,7);ox.fill()})}
- if(b){const dx=ref.swap?1-b.x:b.x,dy=ref.swap?1-b.y:b.y;ox.strokeStyle='#4ee07a';ox.lineWidth=3;ox.beginPath();ox.arc((f.x+dx*f.w)*ov.width,(f.y+dy*f.h)*ov.height,12,0,7);ox.stroke();
+ const cam=$('.cam');if(vid.videoWidth){const mw=Math.round(innerHeight*.72*vid.videoWidth/vid.videoHeight);cam.style.maxWidth=mw+'px';cam.style.marginInline='auto'}
+ ov.width=ov.clientWidth;ov.height=ov.clientHeight;ox.clearRect(0,0,ov.width,ov.height);if(!ref.quad||!vid.videoWidth)return;
+ const OW=ov.width,OH=ov.height,{toImg}=maps(),P2=(u,v)=>{const[x,y]=hap(toImg,u,v);return[x*OW,y*OH]};
+ const line=(a,b,c,w)=>{ox.strokeStyle=c;ox.lineWidth=w;ox.beginPath();ox.moveTo(...P2(...a));ox.lineTo(...P2(...b));ox.stroke()};
+ ox.fillStyle='rgba(255,210,58,.08)';ox.strokeStyle='#ffd23a';ox.lineWidth=2;ox.beginPath();ref.quad.forEach(([x,y],i)=>i?ox.lineTo(x*OW,y*OH):ox.moveTo(x*OW,y*OH));ox.closePath();ox.fill();ox.stroke();
+ for(let k=1;k<=8;k++)line([(k-.5)/8,0],[(k-.5)/8,1],RODT[k]==='B'?'rgba(80,120,255,.75)':'rgba(255,80,80,.75)',2);
+ [[0,'#4f74ff','BLUE GOAL'],[1,'#ff5a5a','RED GOAL']].forEach(([u,c,t])=>{line([u,.3],[u,.7],c,6);const[x,y]=P2(u===0?.06:.94,.5);ox.font='bold 12px Archivo,sans-serif';ox.fillStyle=c;ox.textAlign='center';ox.fillText(t,x,y)});
+ ref.quad.forEach(([x,y])=>{ox.fillStyle='#ffd23a';ox.beginPath();ox.arc(x*OW,y*OH,9,0,7);ox.fill();ox.strokeStyle='#000';ox.lineWidth=2;ox.stroke()});
+ if(!ref.col)return;const b=scan(),now=performance.now();
+ if(ref.men)for(let k=1;k<=8;k++)(ref.men[k]||[]).forEach(v=>{const[x,y]=P2((k-.5)/8,v);ox.fillStyle=RODT[k]==='B'?'#6f8dff':'#ff6b6b';ox.beginPath();ox.arc(x,y,5,0,7);ox.fill()});
+ if(b){ox.strokeStyle='#4ee07a';ox.lineWidth=3;ox.beginPath();ox.arc(b.ix*OW,b.iy*OH,12,0,7);ox.stroke();
   ref.hist.push({t:now,x:b.x,y:b.y,men:ref.men});if(ref.hist.length>120)ref.hist.shift();ref.lastSeen=now;if(ref.state==='wait'&&ref.auto){ref.state='live';stat('ball in play')}}
  else if(ref.auto&&ref.state==='live'&&ref.hist.length&&now-ref.lastSeen>500){const l=ref.hist[ref.hist.length-1];
   if(l.y>.25&&l.y<.75&&(l.x<.08||l.x>.92)){const team=l.x<.08?'R':'B';ref.state='cd';addGoal(team,scorerFromHistory(team),false,'cam');ref.hist=[]}
