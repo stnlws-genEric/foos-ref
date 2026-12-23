@@ -72,6 +72,8 @@ table{width:100%;border-collapse:collapse}th,td{padding:8px 6px;border-bottom:1p
 .stem{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}.stem span{flex:1}
 .stem button{min-height:36px;padding:0 10px;font-size:14px}
 dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;max-width:420px}
+dialog::backdrop{background:rgba(0,0,0,.7)}.modes{display:grid;gap:10px}.modes button{min-width:min(280px,70vw);padding:12px 20px}.modes small{display:block;font:500 14px Archivo,sans-serif;opacity:.8}
+.game{border-bottom:1px solid var(--line)}.game summary{display:flex;gap:10px;align-items:center;min-height:48px;cursor:pointer;list-style:none;font-weight:700}.game summary::-webkit-details-marker{display:none}.game summary::before{content:'▸';color:var(--mute)}.game[open] summary::before{content:'▾'}.game summary span{flex:1}.game summary small{color:var(--mute);font-weight:500}
 @media(max-width:600px){th,td{padding:7px 4px;font-size:14px}.side{padding:10px}.mid{min-width:64px}.side .row button{padding:0 10px;font-size:14px}}
 @media(prefers-reduced-motion:no-preference){#cdNum{transition:transform .2s}#cdNum.pop{transform:scale(1.15)}}
 </style>
@@ -89,7 +91,7 @@ dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);bor
   <div class="grid2">
     <div class="card"><h2>Game</h2>
       <div class="tools"><button class="pri big" data-new>New game</button><button id="undo">Undo last goal</button></div>
-      <p class="hint">Tap New game once, then put the phone above the table looking straight down. The app finds the table, works out which end is blue, waits for the ball in the center, gives a 30-second intro and blows the whistle. After that every goal is called, credited to the player who hit it and added to stats by itself. The ref finds the little men on each rod by jersey color, so it knows who touched the ball last even when the rods slide. The team Goal buttons up top are a backup if the camera misses one.</p></div>
+      <p class="hint">Tap New game, pick Season or Casual, then put the phone above the table looking straight down. The app finds the table, works out which end is blue, waits for the ball in the center, gives a 30-second intro and blows the whistle. After that every goal is called, credited to the player who hit it and, in a Season game, added to stats by itself. Casual games are called the same way but nothing is saved. The ref finds the little men on each rod by jersey color, so it knows who touched the ball last even when the rods slide. The team Goal buttons up top are a backup if the camera misses one.</p></div>
     <div class="card"><h2>Play by play</h2><ul class="log" id="log"></ul></div>
   </div>
 </section>
@@ -103,9 +105,10 @@ dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);bor
   </div>
 </section>
 <section id="roster"><h2>Rosters</h2><div class="grid2"><div class="card" id="rB"></div><div class="card" id="rR"></div></div></section>
-<section id="stats"><h2>Player stats</h2>
+<section id="stats"><h2>Season stats</h2>
   <div class="card"><p class="hint" id="gamesN"></p><div class="scroll"><table><thead><tr><th>Player</th><th class="num">G</th><th class="num">Avg</th><th class="num">HT</th><th class="num">Best</th><th class="num">OG</th></tr></thead><tbody id="boot"></tbody></table></div>
   <div class="tools"><button id="wipe">Clear all stats</button></div></div>
+  <h2 style="margin-top:22px">Game by game</h2><div class="card"><p class="hint">Tap a game to see who scored. Deleting a game takes its goals back out of the season stats.</p><div id="games"></div></div>
 </section>
 <section id="voice"><h2>Announcer</h2>
   <div class="card"><h3>Your voice</h3>
@@ -122,6 +125,7 @@ dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);bor
 </div>
 <div id="cd"><div id="cdTeam"></div><div id="cdWho"></div><div id="cdNum">10</div><div class="hint" id="cdHint"></div><div class="tools"><button id="cdSkip">Skip countdown</button><button id="cdUndo">Undo goal</button></div></div>
 <dialog id="dlg"><p id="dlgTxt"></p><div class="tools"><button class="pri" id="dlgYes">Yes</button><button id="dlgNo">Cancel</button></div></dialog>
+<dialog id="mode"><h3>What kind of game?</h3><div class="modes"><button class="pri big" data-m="season">Season<small>Counts in the stats</small></button><button class="big" data-m="casual">Casual<small>No stats saved</small></button></div><div class="tools"><button id="modeNo">Cancel</button></div></dialog>
 <dialog id="pick"><h3 id="pickT">Who scored?</h3><div class="chips" id="pickChips"></div><div class="tools"><button id="pickNo">Cancel</button></div></dialog>
 
 <script>
@@ -161,7 +165,10 @@ const KEY='foos.v1';
 let S={matches:[],cur:null,voice:'',rate:1.05};
 try{const s=JSON.parse(localStorage.getItem(KEY));if(s)S=Object.assign(S,s)}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
-const newMatch=()=>({start:Date.now(),goals:[],done:false});
+const newMatch=(mode='season')=>({start:Date.now(),goals:[],done:false,mode});
+// Games saved before Season and Casual existed have no mode; they were all tracked, so they count as season games.
+const isSeason=m=>m.mode!=='casual';
+const seasonGames=()=>[...S.matches,S.cur].filter(m=>isSeason(m)&&m.goals.length);
 if(!S.cur)S.cur=newMatch();
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 const fill=(t,o)=>t.replace(/\{(\w+)\}/g,(m,k)=>o[k]??'');
@@ -205,7 +212,7 @@ $('#cdSkip').onclick=()=>{clearInterval(cdT);$('#cd').classList.remove('on');whi
 const undo=()=>{const m=S.cur;if(!m.goals.length)return;m.goals.pop();clearInterval(cdT);$('#cd').classList.remove('on');ref.state='wait';save();render()};
 $('#cdUndo').onclick=undo;$('#undo').onclick=undo;
 function confirmBox(txt,fn){const d=$('#dlg');$('#dlgTxt').textContent=txt;d.showModal();$('#dlgYes').onclick=()=>{d.close();fn()};$('#dlgNo').onclick=()=>d.close()}
-$('#wipe').onclick=()=>confirmBox('Clear every saved match and stat? This cannot be undone.',()=>{S.matches=[];S.cur=newMatch();save();render()});
+$('#wipe').onclick=()=>confirmBox('Clear every saved match and stat? This cannot be undone.',()=>{S.matches=[];S.cur=newMatch(S.cur.mode);save();render()});
 document.querySelectorAll('[data-goal]').forEach(b=>b.onclick=()=>{const team=b.dataset.goal,d=$('#pick');ac();
  $('#pickT').textContent='Who scored for '+TEAM[team].name+'?';
  $('#pickChips').innerHTML=ORD.filter(x=>x.team===team).map(x=>`<button data-p="${x.id}">#${x.num} ${esc(x.name)}</button>`).join('')+'<button data-p="">Not sure</button><button data-p="own">Own goal</button>';
@@ -215,15 +222,25 @@ document.querySelectorAll('[data-goal]').forEach(b=>b.onclick=()=>{const team=b.
 function render(){
  const t0=S.cur.start;$('#log').innerHTML=S.cur.goals.length?S.cur.goals.map((g,i)=>{const p=g.pid&&byId[g.pid];
   return `<li><span class="dot" style="background:${TEAM[g.team].c}"></span><b>${i+1}.</b><span>${g.own?'Own goal':p?'#'+p.num+' '+esc(p.name):'Unassigned'} · ${esc(TEAM[g.team].name)}</span></li>`}).reverse().join(''):'<li class="hint">No goals yet.</li>';
- const all=[...S.matches,S.cur],G={},OG={},HT={},BEST={};
+ if(!isSeason(S.cur))$('#log').innerHTML='<li class="hint">Casual game. Nothing here is saved to stats.</li>'+$('#log').innerHTML;
+ const all=seasonGames(),G={},OG={},HT={},BEST={};
  all.forEach(m=>{const per={};m.goals.forEach(g=>{if(!g.pid)return;if(g.own)OG[g.pid]=(OG[g.pid]||0)+1;else{G[g.pid]=(G[g.pid]||0)+1;per[g.pid]=(per[g.pid]||0)+1}});
   for(const[id,n]of Object.entries(per)){if(n>=3)HT[id]=(HT[id]||0)+1;BEST[id]=Math.max(BEST[id]||0,n)}});
  ['B','R'].forEach(t=>{$('#r'+t).innerHTML=`<h3 style="color:${TEAM[t].c}">${TEAM[t].name}</h3>`+ORD.filter(p=>p.team===t).map(p=>`<div class="pl"><img src="${AV[t]}" alt=""><span class="n">${p.num}</span><span class="nm">${esc(p.name)}<small>${p.pos}</small></span><span class="g">${G[p.id]||0}</span></div>`).join('')});
- const games=Math.max(1,all.filter(m=>m.goals.length).length),gl=all.filter(m=>m.goals.length).length;
- $('#gamesN').textContent=gl?`${gl} game${gl>1?'s':''} logged. G goals · Avg goals per game · HT hat tricks · Best most in one game · OG own goals.`:'No games logged yet.';
+ const gl=all.length,games=Math.max(1,gl);
+ $('#gamesN').textContent=gl?`${gl} season game${gl>1?'s':''} logged. G goals · Avg goals per game · HT hat tricks · Best most in one game · OG own goals.`:'No season games logged yet.';
  const rows=ORD.map(p=>({p,g:G[p.id]||0,og:OG[p.id]||0,ht:HT[p.id]||0,best:BEST[p.id]||0}));
  $('#boot').innerHTML=rows.map(r=>`<tr><td><span class="dot" style="display:inline-block;background:${TEAM[r.p.team].c}"></span> #${r.p.num} ${esc(r.p.name)}</td><td class="num"><b>${r.g}</b></td><td class="num">${(r.g/games).toFixed(1)}</td><td class="num">${r.ht}</td><td class="num">${r.best}</td><td class="num">${r.og}</td></tr>`).join('');
+ gamesUI(all);
 }
+const when=m=>new Date(m.goals[0].t||m.start).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
+function gamesUI(all){const open=new Set([...document.querySelectorAll('#games details[open]')].map(d=>d.dataset.g));
+ $('#games').innerHTML=all.length?[...all].reverse().map(m=>{const c={},o={};let un=0,ownN=0;m.goals.forEach(g=>{if(g.own){if(g.pid)o[g.pid]=(o[g.pid]||0)+1;else ownN++}else if(g.pid)c[g.pid]=(c[g.pid]||0)+1;else un++});
+  const rows=ORD.filter(p=>c[p.id]||o[p.id]).map(p=>`<tr><td><span class="dot" style="display:inline-block;background:${TEAM[p.team].c}"></span> #${p.num} ${esc(p.name)}</td><td class="num"><b>${c[p.id]||0}</b></td><td class="num">${o[p.id]||0}</td></tr>`).join('');
+  const more=[un?`${un} goal${un>1?'s':''} with no scorer recorded`:'',ownN?`${ownN} own goal${ownN>1?'s':''} with no player recorded`:''].filter(Boolean).join(' · ');
+  return `<details class="game" data-g="${m.start}"${open.has(String(m.start))?' open':''}><summary><span>${esc(when(m))}${m===S.cur?' <small>(latest game)</small>':''}</span><small>${m.goals.length} goal${m.goals.length>1?'s':''}</small></summary>${rows?`<table><thead><tr><th>Player</th><th class="num">G</th><th class="num">OG</th></tr></thead><tbody>${rows}</tbody></table>`:''}${more?`<p class="hint">${more}</p>`:''}<div class="tools"><button data-del="${m.start}">Delete this game</button></div></details>`}).join(''):'<p class="hint">Season games show up here once they have a goal.</p>'}
+$('#games').onclick=e=>{const b=e.target.closest('[data-del]');if(!b)return;const id=+b.dataset.del,m=seasonGames().find(m=>m.start===id);if(!m)return;
+ confirmBox(`Delete the game from ${when(m)}? Its ${m.goals.length} goal${m.goals.length>1?'s':''} will come out of the season stats. This cannot be undone.`,()=>{if(m===S.cur)S.cur=newMatch(m.mode);else S.matches=S.matches.filter(x=>x!==m);save();render()})};
 
 // ---------- your voice ----------
 const CL={};let DB=null;
@@ -310,7 +327,7 @@ function ui(){const g=$('#guide'),B=$('#stBtns');let h='',btn='';
   btn='<button data-a="snap">Auto-find</button><button data-a="swap">Swap ends</button><button class="pri" data-a="next">Next: the ball</button>'}
  else if(ref.mode==='ball'){h='<b>Step 2 of 2.</b> Set the ball out in the open and tap it. A green circle should stick to it.';
   btn='<button data-a="back">Back</button><button class="pri" data-a="start"'+(ref.col?'':' disabled')+'>'+(pending?'Start game':'Done')+'</button>'}
- else{h=ref.auto?'Watching for goals. Leave this screen open.':'Camera view';
+ else{h=ref.auto?'<b>'+(isSeason(S.cur)?'Season':'Casual')+' game.</b> Watching for goals. Leave this screen open.':'Camera view';
   btn='<button data-a="redo">Set up by hand</button><button data-a="swap">Swap ends</button><button data-a="auto">Auto-ref: '+(ref.auto?'ON':'off')+'</button><button data-a="undo">Undo goal</button>'}
  g.innerHTML=h;B.innerHTML=btn}
 $('#stBtns').onclick=e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
@@ -327,13 +344,16 @@ $('#stBtns').onclick=e=>{const b=e.target.closest('button');if(!b)return;const a
 $('#stClose').onclick=closeStage;
 $('#openCam').onclick=async()=>{openStage();await camStart();if(!ready())startSetup();ui()};
 $('#redo').onclick=async()=>{setAuto(false);startSetup();await camStart();ui()};
-// The one tap. Everything a phone only allows during a tap (sound, voice, camera) is switched on here.
-document.querySelectorAll('[data-new]').forEach(b=>b.onclick=async()=>{
+// New game asks Season or Casual. That second tap is the last one needed: everything a phone only
+// allows during a tap (sound, voice, camera) is switched on by it.
+document.querySelectorAll('[data-new]').forEach(b=>b.onclick=()=>$('#mode').showModal());
+$('#modeNo').onclick=()=>$('#mode').close();
+document.querySelectorAll('#mode [data-m]').forEach(b=>b.onclick=async()=>{const mode=b.dataset.m;$('#mode').close();
  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
  try{ac().resume();beep(660,.08,.1)}catch(e){}
  clearInterval(cdT);$('#cd').classList.remove('on');setAuto(false);stopAuto();pending=false;
- playQueue([['','New game. Put me above the table, looking straight down.']]);
- if(S.cur.goals.length)S.matches.push(S.cur);S.cur=newMatch();save();render();
+ playQueue([['',(mode==='season'?'Season':'Casual')+' game. Put me above the table, looking straight down.']]);
+ if(S.cur.goals.length&&isSeason(S.cur))S.matches.push(S.cur);S.cur=newMatch(mode);save();render();
  ref.mode='';auto.phase='table';auto.msg='Starting the camera…';openStage();const ok=await camStart();
  if(!ok){stopAuto();closeStage();playQueue([['','I can not use the camera. Check the camera permission, then tap New game again.']]);return}
  if(auto.phase==='table')startSeek()});
@@ -458,9 +478,9 @@ function startSeek(){clearInterval(auto.tm);const id=++auto.id;auto.phase='table
 // ---- the match intro ----
 function introLines(){const T=(t,pos)=>P.filter(p=>p.team===t&&p.pos===pos).map(p=>p.say),list=a=>a.slice(0,-1).join(', ')+' and '+a[a.length-1];
  const team=(t,a,b)=>['',a+' '+TEAM[t].say+'! In goal, '+T(t,'Goalie')[0]+'. '+b+' '+list(T(t,'Forward'))+'!'];
- const G={};[...S.matches,S.cur].forEach(m=>m.goals.forEach(g=>{if(g.pid&&!g.own)G[g.pid]=(G[g.pid]||0)+1}));const top=Object.entries(G).sort((a,b)=>b[1]-a[1])[0];
+ const G={};seasonGames().forEach(m=>m.goals.forEach(g=>{if(g.pid&&!g.own)G[g.pid]=(G[g.pid]||0)+1}));const top=Object.entries(G).sort((a,b)=>b[1]-a[1])[0];
  const extra=['Your referee is Doug. He does not accept bribes. He might accept snacks.','Eleven little men a side, and not one of them can bend his knees.','No spinning, no excuses, and no crying to the referee.','In the midfield, keep an eye on '+pick(T('B','Midfield'))+' and '+pick(T('R','Midfield'))+'.','The crowd is on its feet. The players have no choice, they are bolted to a pole.','Bragging rights are on the line, and possibly the dishes.'].sort(()=>Math.random()-.5).map(t=>['',t]);
- if(top)extra.unshift(['','The man to stop is '+byId[top[0]].say+', with '+top[1]+' career goal'+(top[1]>1?'s':'')+'.']);
+ if(top)extra.unshift(['','The man to stop is '+byId[top[0]].say+', with '+top[1]+' season goal'+(top[1]>1?'s':'')+'.']);
  return{open:['welcome','Ladies and gentlemen, welcome to the Foos League!'],teams:[team('B',pick(['In blue,','Wearing blue,']),pick(['Up front,','Leading the attack,'])),team('R',pick(['And in red,','Across the table, in red,']),pick(['Up front,','Leading the attack,']))],extra,close:['',pick(['Hands on the rods. Here we go!','Players, take your rods. It is time to play!','Hands on the rods. Let us play foosball!'])]}}
 const INTRO=30;
 function startIntro(){clearInterval(auto.tm);const id=++auto.id;auto.phase='intro';ref.auto=false;ref.state='off';ref.mode='';ref.hist=[];
