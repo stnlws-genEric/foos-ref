@@ -89,17 +89,17 @@ dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);bor
   <div class="grid2">
     <div class="card"><h2>Game</h2>
       <div class="tools"><button class="pri big" data-new>New game</button><button id="undo">Undo last goal</button></div>
-      <p class="hint">Tap New game and walk away. The camera turns on, the ref watches the ball, and every goal is called, credited to the player who hit it and added to stats by itself. The ref finds the little men on each rod by jersey color, so it knows who touched the ball last even when the rods slide. The team Goal buttons up top are a backup if the camera misses one.</p></div>
+      <p class="hint">Tap New game once, then put the phone above the table looking straight down. The app finds the table, works out which end is blue, waits for the ball in the center, gives a 30-second intro and blows the whistle. After that every goal is called, credited to the player who hit it and added to stats by itself. The ref finds the little men on each rod by jersey color, so it knows who touched the ball last even when the rods slide. The team Goal buttons up top are a backup if the camera misses one.</p></div>
     <div class="card"><h2>Play by play</h2><ul class="log" id="log"></ul></div>
   </div>
 </section>
 <section id="ref">
   <h2>Referee cam</h2>
   <div class="card">
-    <div class="tools"><button class="pri" data-new>New game</button><button id="openCam">Open camera view</button><button id="redo">Redo setup</button></div>
+    <div class="tools"><button class="pri" data-new>New game</button><button id="openCam">Open camera view</button><button id="redo">Set up by hand</button></div>
     <p class="status" id="refStat2">Status: <i>not set up</i></p>
     <label class="hint">Ball color match <input type="range" id="tol" min="20" max="120" value="55"></label>
-    <p class="hint">Film from above the side of the table (phone sideways) or from one end (phone upright). Setup is two steps, once: drag 4 dots onto the field corners, then tap the ball. Raise Ball color match if the green circle loses the ball; lower it if the circle jumps to other things.</p>
+    <p class="hint">The table and ball are found by themselves each time you tap New game. Set up by hand is only a fallback. Raise Ball color match if the green circle loses the ball; lower it if the circle jumps to other things.</p>
   </div>
 </section>
 <section id="roster"><h2>Rosters</h2><div class="grid2"><div class="card" id="rB"></div><div class="card" id="rR"></div></div></section>
@@ -197,7 +197,7 @@ function startCountdown(team,pid,own){
  $('#cd').classList.add('on');$('#cdTeam').textContent=(own?'Own goal · ':'Goal · ')+TEAM[team].name;$('#cdTeam').style.color=TEAM[team].c;
  const p=pid&&byId[pid];$('#cdWho').textContent=p?`#${p.num} ${p.name}`:'Who scored?';
  let n=10;const N=$('#cdNum');N.classList.remove('go');N.textContent=n;$('#cdHint').textContent='Next ball in';
- ref.state='cd';
+ ref.state='cd';if(ref.auto)relock();
  cdT=setInterval(()=>{n--;if(n>0){N.textContent=n;N.classList.add('pop');setTimeout(()=>N.classList.remove('pop'),150);if(n<=3)beep(n===1?1046:880)}
   else{clearInterval(cdT);N.textContent='PLAY!';N.classList.add('go');whistle();if(typeof stat==='function'&&ref.auto)stat('watching for goals');if(CL.play&&CL.play.length)setTimeout(()=>playQueue([['play','']]),900);ref.state='wait';setTimeout(()=>$('#cd').classList.remove('on'),1200)}},1000);
 }
@@ -233,14 +233,22 @@ async function loadClips(){try{DB=await dbOpen();const all=await new Promise(r=>
  for(const k in CL)delete CL[k];all.forEach(c=>(CL[c.k]=CL[c.k]||[]).push(c))}catch(e){$('#micNote').textContent='This browser cannot save recordings here.'}recsUI()}
 const addClip=(k,blob)=>new Promise(r=>{const q=tx('readwrite').add({k,blob,t:Date.now()});q.onsuccess=()=>r();q.onerror=()=>r()});
 const clearClips=k=>Promise.all((CL[k]||[]).map(c=>new Promise(r=>{const q=tx('readwrite').delete(c.id);q.onsuccess=q.onerror=()=>r()})));
-const OCC=[['welcome','Start of game','Welcome to the Foos League. Let us play!'],['play','After the whistle','Play!'],['unknown','Goal, scorer unknown','Goal!'],['own','Own goal','Own goal!'],['hat','Hat trick (plays after the name)','That is a hat trick!']];
+const OCC=[['intro','Whole match intro (about 30 seconds). Replaces the robot intro','Ladies and gentlemen, welcome to the Foos League!'],['welcome','First line of the intro','Ladies and gentlemen, welcome to the Foos League!'],['play','After the whistle','Play!'],['unknown','Goal, scorer unknown','Goal!'],['own','Own goal','Own goal!'],['hat','Hat trick (plays after the name)','That is a hat trick!']];
 function playerLine(p){return['p:'+p.id,fill(pick(STEMS.player[p.id]||(p.pos==='Goalie'?STEMS.goalie:STEMS.goal)),{name:p.say,num:p.num})]}
-let curAudio=null;
-function playQueue(items,done){window.speechSynthesis&&speechSynthesis.cancel();if(curAudio){curAudio.pause();curAudio=null}
- const next=i=>{if(i>=items.length){done&&done();return}const[k,txt]=items[i],c=CL[k];
-  if(c&&c.length){const a=new Audio(URL.createObjectURL(pick(c).blob));curAudio=a;a.onended=a.onerror=()=>next(i+1);a.play().catch(()=>next(i+1))}
-  else if(txt&&window.speechSynthesis){const u=new SpeechSynthesisUtterance(txt);u.rate=+S.rate||1;u.pitch=.9;const v=speechSynthesis.getVoices().find(v=>v.name===S.voice);if(v)u.voice=v;u.onend=u.onerror=()=>next(i+1);speechSynthesis.speak(u)}
-  else next(i+1)};next(0)}
+let curAudio=null,curUtter=null,qId=0;
+const estSec=t=>t.length/(14*(+S.rate||1))+.4; // rough length of a spoken line
+// Plays lines one after another. Every line has a time limit, so a voice that stalls can never hold up the whistle.
+function stopVoice(){qId++;if(window.speechSynthesis&&(speechSynthesis.speaking||speechSynthesis.pending))speechSynthesis.cancel();if(curAudio){try{curAudio.onended=null;curAudio.stop()}catch(e){}curAudio=null}}
+function playQueue(items,done){stopVoice();const id=qId;
+ const next=i=>{if(id!==qId)return;if(i>=items.length){done&&done();return}const[k,txt]=items[i],c=CL[k];let over=false,tm=null;
+  const fin=()=>{if(over)return;over=true;clearTimeout(tm);next(i+1)};
+  if(c&&c.length){tm=setTimeout(fin,6000);playClip(pick(c).blob,id,fin,sec=>{clearTimeout(tm);tm=setTimeout(fin,sec*1000+1500)})}
+  else if(txt&&window.speechSynthesis){const u=new SpeechSynthesisUtterance(txt);curUtter=u;u.rate=+S.rate||1;u.pitch=.9;const v=speechSynthesis.getVoices().find(v=>v.name===S.voice);if(v)u.voice=v;
+   u.onend=u.onerror=fin;tm=setTimeout(()=>{if(over)return;if(id===qId)speechSynthesis.cancel();fin()},estSec(txt)*2000+3000);speechSynthesis.speak(u)}
+  else fin()};next(0)}
+// Recordings go through the sound channel that the New game tap unlocked, so they play later without another tap
+async function playClip(blob,id,fin,len){try{const a=ac(),buf=await a.decodeAudioData(await blob.arrayBuffer());if(id!==qId)return;
+  const n=a.createBufferSource();n.buffer=buf;n.connect(a.destination);n.onended=fin;curAudio=n;len(buf.duration);n.start()}catch(e){fin()}}
 function recsUI(){const row=(k,lab,sample)=>{const n=(CL[k]||[]).length;return`<div class="stem" data-k="${k}"><span><b>${esc(lab)}</b><br><small class="hint">${n?n+' take'+(n>1?'s':'')+' recorded':'Robot: '+esc(sample)}</small></span><button data-act="rec">Record</button><button data-act="play">Play</button>${n?'<button data-act="clr">Clear</button>':''}</div>`};
  let h='<h4>Occasions</h4>'+OCC.map(o=>row(...o)).join('');
  ['B','R'].forEach(t=>{h+=`<h4 style="color:${TEAM[t].c}">${TEAM[t].name}</h4>`+ORD.filter(p=>p.team===t).map(p=>row('p:'+p.id,'#'+p.num+' '+p.name,fill((STEMS.player[p.id]||STEMS.goal)[0],{name:p.say,num:p.num}))).join('')});
@@ -273,53 +281,62 @@ try{const o=JSON.parse(localStorage.getItem(KEY+'.ref'))||{};Object.assign(ref,o
  if(!ref.quad&&o.field){const f=o.field;ref.quad=[[f.x,f.y],[f.x+f.w,f.y],[f.x+f.w,f.y+f.h],[f.x,f.y+f.h]]}
  ref.state='off';ref.auto=false;ref.hist=[]}catch(e){}
 window.__ref=ref;
-const saveRef=()=>{try{localStorage.setItem(KEY+'.ref',JSON.stringify({quad:ref.quad,col:ref.col,swap:ref.swap}))}catch(e){}};
+const saveRef=()=>{try{localStorage.setItem(KEY+'.ref',JSON.stringify({quad:ref.quad,col:ref.col,swap:ref.swap,tall:ref.tall,ballCol:ref.ballCol}))}catch(e){}};
 const vid=$('#vid'),ov=$('#ov'),ox=ov.getContext('2d'),work=document.createElement('canvas'),wx=work.getContext('2d',{willReadFrequently:true});
 let wake=null;
+async function keepAwake(){try{if(wake&&!wake.released)return true;wake=await navigator.wakeLock.request('screen');return true}catch(e){return false}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'||!vid.srcObject)return;keepAwake();try{ac().resume()}catch(e){}vid.play().catch(()=>{})});
 const stat=t=>{$('#refStat').innerHTML=$('#refStat2').innerHTML='Status: <i>'+esc(t)+'</i>'};
-const portrait=()=>vid.videoHeight>vid.videoWidth;
+const portrait=()=>typeof ref.tall==='boolean'?ref.tall:vid.videoHeight>vid.videoWidth; // is the table's long side up-and-down in the picture?
 const ready=()=>ref.quad&&ref.col;
 const SP=.1403,RU=k=>.5+(k-4.5)*SP;  // rod spots along the green field, measured from Steven's overhead and end-view photos (goalie rods at the very ends of the green)
-async function camStart(){if(vid.srcObject)return true;try{
+async function camStart(){if(vid.srcObject){if(vid.srcObject.getVideoTracks().some(t=>t.readyState==='live')){keepAwake();vid.play().catch(()=>{});return true}vid.srcObject=null}try{
  const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280}},audio:false});
  vid.srcObject=st;await vid.play();$('#camMsg').style.display='none';stat(ready()?'camera on':'not set up yet');
- try{wake=await navigator.wakeLock.request('screen')}catch(e){}
- requestAnimationFrame(loop);return true}catch(e){$('#camMsg').textContent='The camera is blocked here. Open the app from its own web address. The team Goal buttons still work.';stat('camera unavailable');return false}}
-let pending=false;
+ awakeOK=await keepAwake();
+ if(!looping){looping=true;requestAnimationFrame(loop)}return true}catch(e){$('#camMsg').textContent='The camera is blocked here. Open the app from its own web address. The team Goal buttons still work.';stat('camera unavailable');return false}}
+let pending=false,awakeOK=true,looping=false;
 function setAuto(on){ref.auto=on;ref.state=on?'wait':'off';ref.hist=[];if(typeof ui==='function')ui()}
-function beginAuto(){setAuto(true);stat('watching for goals');playQueue([['welcome','Welcome to the Foos League. Let us play!']],whistle)}
+function beginAuto(){startIntro()}
 // ---- full-screen camera view with a 2-step guided setup ----
 const stage=$('#stage');
 function openStage(){stage.classList.remove('off');ui()}
-function closeStage(){stage.classList.add('off');ref.mode=ready()?'':ref.mode;pending=false}
-function startSetup(){const fresh=!ref.quad;if(fresh)ref.quad=[[.15,.12],[.85,.12],[.85,.88],[.15,.88]];ref.mode='corners';LUT=null;openStage();
+function closeStage(){if(auto.phase)stopAuto(true);stage.classList.add('off');ref.mode=ready()?'':ref.mode;pending=false}
+function startSetup(){stopAuto();const fresh=!ref.quad;if(fresh)ref.quad=[[.15,.12],[.85,.12],[.85,.88],[.15,.88]];ref.mode='corners';LUT=null;openStage();
  if(fresh){const tryIt=(n)=>{if(vid.videoWidth&&autoSnap())stat('field found. Drag any dot that is off');else if(n>0)setTimeout(()=>tryIt(n-1),400)};setTimeout(()=>tryIt(10),600)}}
 function ui(){const g=$('#guide'),B=$('#stBtns');let h='',btn='';
- if(ref.mode==='corners'){h='<b>Step 1 of 2.</b> The dots should sit on the 4 corners of the green field. Tap Auto-find, then drag any dot that is off. The goal labels should be at the right ends.';
+ if(auto.phase){h=auto.msg;btn='<button data-a="manual">Set up by hand</button>'}
+ else if(ref.mode==='corners'){h='<b>Step 1 of 2.</b> The dots should sit on the 4 corners of the green field. Tap Auto-find, then drag any dot that is off. The goal labels should be at the right ends.';
   btn='<button data-a="snap">Auto-find</button><button data-a="swap">Swap ends</button><button class="pri" data-a="next">Next: the ball</button>'}
  else if(ref.mode==='ball'){h='<b>Step 2 of 2.</b> Set the ball out in the open and tap it. A green circle should stick to it.';
   btn='<button data-a="back">Back</button><button class="pri" data-a="start"'+(ref.col?'':' disabled')+'>'+(pending?'Start game':'Done')+'</button>'}
  else{h=ref.auto?'Watching for goals. Leave this screen open.':'Camera view';
-  btn='<button data-a="redo">Redo setup</button><button data-a="swap">Swap ends</button><button data-a="auto">Auto-ref: '+(ref.auto?'ON':'off')+'</button><button data-a="undo">Undo goal</button>'}
+  btn='<button data-a="redo">Set up by hand</button><button data-a="swap">Swap ends</button><button data-a="auto">Auto-ref: '+(ref.auto?'ON':'off')+'</button><button data-a="undo">Undo goal</button>'}
  g.innerHTML=h;B.innerHTML=btn}
 $('#stBtns').onclick=e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
  if(a==='snap'){stat(autoSnap()?'field found. Drag any dot that is off':'could not find the green field. Drag the dots by hand')}
- else if(a==='swap'){ref.swap=!ref.swap;saveRef();LUT=null;stat(endsTxt())}
+ else if(a==='swap'){ref.swap=!ref.swap;ref.men=null;saveRef();LUT=null;stat(endsTxt())}
  else if(a==='next'){saveRef();ref.mode='ball';stat('tap the ball')}
  else if(a==='back'){ref.mode='corners'}
  else if(a==='start'){ref.mode='';saveRef();if(pending){pending=false;beginAuto()}else stat('setup saved')}
  else if(a==='redo'){setAuto(false);startSetup()}
+ else if(a==='manual'){startSetup();pending=true}
  else if(a==='auto'){if(ready()){setAuto(!ref.auto);stat(ref.auto?'watching for goals':'paused')}}
  else if(a==='undo')undo();
  ui()};
 $('#stClose').onclick=closeStage;
 $('#openCam').onclick=async()=>{openStage();await camStart();if(!ready())startSetup();ui()};
 $('#redo').onclick=async()=>{setAuto(false);startSetup();await camStart();ui()};
-document.querySelectorAll('[data-new]').forEach(b=>b.onclick=async()=>{ac().resume&&ac().resume();
+// The one tap. Everything a phone only allows during a tap (sound, voice, camera) is switched on here.
+document.querySelectorAll('[data-new]').forEach(b=>b.onclick=async()=>{
+ try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+ try{ac().resume();beep(660,.08,.1)}catch(e){}
+ clearInterval(cdT);$('#cd').classList.remove('on');setAuto(false);stopAuto();pending=false;
+ playQueue([['','New game. Put me above the table, looking straight down.']]);
  if(S.cur.goals.length)S.matches.push(S.cur);S.cur=newMatch();save();render();
- openStage();const ok=await camStart();if(!ok){closeStage();playQueue([['welcome','Welcome to the Foos League. Let us play!']],whistle);return}
- if(!ready()){pending=true;startSetup();ui();return}
- ref.mode='';beginAuto();ui()});
+ ref.mode='';auto.phase='table';auto.msg='Starting the camera…';openStage();const ok=await camStart();
+ if(!ok){stopAuto();closeStage();playQueue([['','I can not use the camera. Check the camera permission, then tap New game again.']]);return}
+ if(auto.phase==='table')startSeek()});
 const endsTxt=()=>portrait()?(ref.swap?'blue goal at the bottom':'blue goal at the top'):(ref.swap?'blue goal on the right':'blue goal on the left');
 
 // ---- perspective math ----
@@ -336,7 +353,8 @@ function cornerUV(){let c=portrait()?[[0,1],[0,0],[1,0],[1,1]]:[[0,0],[1,0],[1,1
 function maps(){const q=ref.quad,uv=cornerUV();return{toUV:homog(q,uv),toImg:homog(uv,q)}}
 
 // ---- auto-find the green playing field and put the 4 dots on its corners ----
-function autoSnap(){const vw=vid.videoWidth,vh=vid.videoHeight;if(!vw)return false;
+function autoSnap(){const f=measureField();if(!f)return false;ref.quad=f.quad;ref.tall=f.tall;const e=readEnds(f);if(e.rods>=6)ref.swap=e.swap;LUT=null;saveRef();return true}
+function measureField(){const vw=vid.videoWidth,vh=vid.videoHeight;if(!vw)return null;
  const sc=320/Math.max(vw,vh),w=Math.round(vw*sc),h=Math.round(vh*sc);work.width=w;work.height=h;wx.drawImage(vid,0,0,w,h);
  const d=wx.getImageData(0,0,w,h).data,N=w*h,g=new Uint8Array(N);
  for(let i=0;i<N;i++){const r=d[i*4],gg=d[i*4+1],b=d[i*4+2],mx=Math.max(r,gg,b),mn=Math.min(r,gg,b),c=mx-mn;if(mx<50||c*255<28*mx||c===0)continue;
@@ -352,13 +370,18 @@ function autoSnap(){const vw=vid.videoWidth,vh=vid.videoHeight;if(!vw)return fal
  for(let i=0;i<N;i++){if(!m0[i]||lab[i])continue;id++;let sp=0,n=0;st[sp++]=i;lab[i]=id;
   while(sp){const p=st[--sp];n++;const x=p%w,y=(p/w)|0;for(const q of [x>0?p-1:-1,x<w-1?p+1:-1,y>0?p-w:-1,y<h-1?p+w:-1])if(q>=0&&m0[q]&&!lab[q]){lab[q]=id;st[sp++]=q}}
   if(n>bestN){bestN=n;best=id}}
- if(bestN<N*.08)return false;
+ if(bestN<N*.08)return null;
  let x0=w,x1=0,y0=h,y1=0;for(let i=0;i<N;i++)if(lab[i]===best){const x=i%w,y=(i/w)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
- const tall=(y1-y0)>(x1-x0);
- // along the long axis, record both side edges; trim the ends where the corner triangles cut in
- const A=[],B=[];const L=tall?h:w,S=tall?w:h;
- for(let a=tall?y0:x0;a<=(tall?y1:x1);a++){let lo=-1,hi=-1;for(let b=0;b<S;b++){const i=tall?a*w+b:b*w+a;if(lab[i]===best){if(lo<0)lo=b;hi=b}}if(lo>=0){A.push([a,lo]);B.push([a,hi])}}
- const a0=tall?y0:x0,a1=tall?y1:x1;
+ let mx=0,my=0,xx=0,yy=0,xy=0;for(let i=0;i<N;i++)if(lab[i]===best){mx+=i%w;my+=(i/w)|0}mx/=bestN;my/=bestN;
+ for(let i=0;i<N;i++)if(lab[i]===best){const x=i%w-mx,y=((i/w)|0)-my;xx+=x*x;yy+=y*y;xy+=x*y}
+ // try both the picture's own direction and the table's measured direction, and keep whichever lines up more rods
+ const cutOff=x0<=1||y0<=1||x1>=w-2||y1>=h-2;let win=null,top=-99;
+ const lean=.5*Math.atan2(2*xy,xx-yy),flat=Math.abs(Math.sin(lean))>Math.SQRT1_2?Math.PI/2:0;
+ for(const t0 of [flat,lean]){let th=t0;const tall=Math.abs(Math.sin(th))>Math.SQRT1_2;if(tall&&th<0)th+=Math.PI; // direction of the long side
+  const ca=Math.cos(th),sa=Math.sin(th),sg=tall?-1:1; // a runs along the table, b runs across it (left to right, or top to bottom)
+ const row={};for(let i=0;i<N;i++)if(lab[i]===best){const x=i%w-mx,y=((i/w)|0)-my,a=Math.round(x*ca+y*sa),b=sg*(-x*sa+y*ca),q=row[a];if(!q)row[a]=[b,b];else{if(b<q[0])q[0]=b;if(b>q[1])q[1]=b}}
+ const keys=Object.keys(row).map(Number).sort((p,q)=>p-q),A=keys.map(a=>[a,row[a][0]]),B=keys.map(a=>[a,row[a][1]]);
+ const a0=keys[0],a1=keys[keys.length-1];
  // the ends: first/last rows that are at least 15% as wide as the field's middle
  const mid=A.filter(([a])=>a>a0+.4*(a1-a0)&&a<a0+.6*(a1-a0)).map(([a,lo],i)=>B.find(q=>q[0]===a)[1]-lo).sort((p,q)=>p-q);const wm=mid[mid.length>>1]||1;
  const wide=A.filter(([a,lo])=>B.find(q=>q[0]===a)[1]-lo>=.15*wm).map(p=>p[0]);const e0=Math.min(...wide),e1=Math.max(...wide);
@@ -366,9 +389,104 @@ function autoSnap(){const vw=vid.videoWidth,vh=vid.videoHeight;if(!vw)return fal
   for(let it=0;it<3;it++){const n=Q.length,sa=Q.reduce((s,p)=>s+p[0],0),sb=Q.reduce((s,p)=>s+p[1],0),saa=Q.reduce((s,p)=>s+p[0]*p[0],0),sab=Q.reduce((s,p)=>s+p[0]*p[1],0);
    const k=(n*sab-sa*sb)/(n*saa-sa*sa||1),b0=(sb-k*sa)/n;c=[k,b0];const r=Q.map(p=>Math.abs(k*p[0]+b0-p[1])).sort((p,q)=>p-q);const lim=Math.max(1.5,r[Math.floor(r.length*.8)]||0);Q=Q.filter(p=>Math.abs(k*p[0]+b0-p[1])<=lim)}
   return a=>c[0]*a+c[1]};
- const fl=fit(A),fh=fit(B),pt=(a,b)=>tall?[b/w,a/h]:[a/w,b/h];
- ref.quad=tall?[pt(e0,fl(e0)),pt(e0,fh(e0)),pt(e1,fh(e1)),pt(e1,fl(e1))]:[pt(e0,fl(e0)),pt(e1,fl(e1)),pt(e1,fh(e1)),pt(e0,fh(e0))];
- LUT=null;saveRef();return true}
+ const fl=fit(A),fh=fit(B),pt=(a,b)=>[(mx+a*ca-sg*b*sa)/w,(my+a*sa+sg*b*ca)/h];
+ const quad=tall?[pt(e0,fl(e0)),pt(e0,fh(e0)),pt(e1,fh(e1)),pt(e1,fl(e1))]:[pt(e0,fl(e0)),pt(e1,fl(e1)),pt(e1,fh(e1)),pt(e0,fh(e0))];
+ const f={quad,tall,cut:cutOff,d,w,h},e=f.ends=readEnds(f),sc=e.rods-2*e.wrong;if(sc>top){top=sc;win=f}}
+ return win}
+
+// ---- hands-free start: find the table, find the ball, intro, whistle ----
+// The rods run blue, blue, red, blue, red, blue, red, red. Read backwards every color is flipped,
+// so the shirts say which end is blue, and nothing else in the room can pass for the table.
+const hueGap=(a,b)=>{const d=Math.abs(a-b)%360;return d>180?360-d:d};
+const shirt=(r,g,b)=>{const[h,s,v]=hsv3(r,g,b);return v<.2||s<.55?'':(h<=14||h>=346)?'R':(h>=208&&h<=255)?'B':''};
+function uvFor(tall,swap){let c=tall?[[0,1],[0,0],[1,0],[1,1]]:[[0,0],[1,0],[1,1],[0,1]];if(swap)c=c.map(([u,v])=>[1-u,1-v]);return c}
+function readEnds(f){const H=homog(uvFor(f.tall,false),f.quad);let ahead=0,back=0;
+ for(let k=1;k<=8;k++){let R=0,B=0;for(let j=0;j<128;j++)for(let i=-5;i<=5;i++){const[x,y]=hap(H,RU(k)+i*.008,(j+.5)/128),X=Math.floor(x*f.w),Y=Math.floor(y*f.h);if(X<0||Y<0||X>=f.w||Y>=f.h)continue;
+   const p=(Y*f.w+X)*4,t=shirt(f.d[p],f.d[p+1],f.d[p+2]);if(t==='R')R++;else if(t==='B')B++}
+  if(R+B<5)continue;const c=R>B*2?'R':B>R*2?'B':'';if(!c)continue;if(c===RODT[k])ahead++;else back++}
+ return{swap:back>ahead,rods:Math.max(ahead,back),wrong:Math.min(ahead,back)}}
+const side=(q,a,b,f)=>Math.hypot((q[a][0]-q[b][0])*f.w,(q[a][1]-q[b][1])*f.h);
+// what is wrong with this picture, or '' if it is a good straight-down view of the whole table
+function judge(f){if(!f){return 'none'}
+ const q=f.quad,t=side(q,0,1,f),b=side(q,3,2,f),l=side(q,0,3,f),r=side(q,1,2,f),long=f.tall?(l+r)/2:(t+b)/2,wide=f.tall?(t+b)/2:(l+r)/2;
+ const e=f.ends;if(f.cut)return'cut';if(e.rods<6||e.wrong>1)return'none';
+ if(Math.min(t/b,b/t)<.6||Math.min(l/r,r/l)<.6||long/wide<1.2||long/wide>2.4)return'tilt';return''}
+// look for the ball's color inside part of the table; returns it only if it is one ball-sized clump
+const BALLHUE=308;
+function findBall(f,quad,swap,cu,cv){const H=homog(quad,uvFor(f.tall,swap)),hs=[BALLHUE];if(ref.ballCol)hs.push(hsv3(...ref.ballCol)[0]);
+ const xs=quad.map(q=>q[0]*f.w),ys=quad.map(q=>q[1]*f.h),L=Math.max(side(quad,0,1,f),side(quad,0,3,f)),R=L*.02,px=[];
+ for(let y=Math.max(0,Math.floor(Math.min(...ys)));y<Math.min(f.h,Math.max(...ys));y++)for(let x=Math.max(0,Math.floor(Math.min(...xs)));x<Math.min(f.w,Math.max(...xs));x++){
+  const p=(y*f.w+x)*4,[h,s,v]=hsv3(f.d[p],f.d[p+1],f.d[p+2]);if(s<.24||v<.25||!hs.some(a=>hueGap(a,h)<=26))continue;
+  const[u,w]=hap(H,(x+.5)/f.w,(y+.5)/f.h);if(Math.abs(u-.5)<=cu&&Math.abs(w-.5)<=cv)px.push([x,y,p,u,w])}
+ if(px.length<5)return null;
+ let best=null,bn=0;for(const a of px){let n=0;for(const b of px)if((a[0]-b[0])**2+(a[1]-b[1])**2<=R*R*1.7)n++;if(n>bn){bn=n;best=a}if(px.length>1500)break}
+ const near=px.filter(b=>(best[0]-b[0])**2+(best[1]-b[1])**2<=R*R*1.7),big=px.filter(b=>(best[0]-b[0])**2+(best[1]-b[1])**2<=R*R*12);
+ if(near.length<Math.max(5,R*R*.6)||big.length>near.length*1.8)return null;
+ const m=i=>near.reduce((s,b)=>s+b[i],0)/near.length,c=[0,1,2].map(i=>near.reduce((s,b)=>s+f.d[b[2]+i],0)/near.length);
+ return{u:m(3),v:m(4),col:c}}
+
+const auto={phase:'',msg:'',id:0,tm:null};window.__auto=auto;
+function stopAuto(quiet){auto.id++;clearInterval(auto.tm);auto.phase='';if(quiet){stopVoice();stat('stopped')}}
+const setMsg=(h,s)=>{if(auto.msg!==h){auto.msg=h;ui()}if(s)stat(s)};
+const HINT={none:['I can not find the table yet. Move me over the middle of it, looking straight down.','Looking for the table…'],
+ cut:['Part of the table is cut off. Raise me higher, or center me over the table.','Part of the table is out of view'],
+ tilt:['I see the table, but at an angle. Point me straight down.','Table is at too much of an angle'],
+ move:['Hold me still.','Table found. Waiting for the phone to be still'],
+ ball:['Table found. Put the ball in the center.','Table found. Waiting for the ball in the center'],
+ off:['I see the ball. Move it to the center.','Ball found, but not in the center']};
+const qGap=(a,b)=>Math.max(...a.map((p,i)=>Math.hypot(p[0]-b[i][0],p[1]-b[i][1])));
+function startSeek(){clearInterval(auto.tm);const id=++auto.id;auto.phase='table';
+ let base=null,since=0,ball=null,bSince=0,why='',whySince=performance.now(),nextTalk=performance.now()+7000,gap=9000,told='';
+ const need=(k,now)=>{if(k!==why){why=k;whySince=now}setMsg('<b>'+HINT[k][1]+'</b>',HINT[k][1]);
+  // speak a new problem after it has lasted a moment; repeat the same one less and less often
+  const fresh=k!==told&&now-whySince>(k==='ball'?600:k==='off'?2500:3500)&&(now>nextTalk||k==='ball'&&told!=='off'||k==='off');
+  if(k!=='move'||now-whySince>6000)if(fresh||now>nextTalk&&now-whySince>2500){if(k!==told)gap=9000;told=k;playQueue([['',HINT[k][0]]]);nextTalk=now+gap+3000;gap=Math.min(45000,gap*1.5)}};
+ auto.tm=setInterval(()=>{if(auto.id!==id)return;const now=performance.now();if(!vid.videoWidth)return;
+  const f=measureField(),bad=judge(f);
+  if(bad){if(base&&now-base.ok<1200)return;base=null;ball=null;return need(bad,now)} // a hand crossing the table is forgiven for a moment
+  if(!base||base.tall!==f.tall||base.swap!==f.ends.swap||qGap(base.quad,f.quad)>.025){base={quad:f.quad,tall:f.tall,swap:f.ends.swap,ok:now};since=now;ball=null;return need('move',now)}
+  base.ok=now;base.quad=base.quad.map((p,i)=>[p[0]*.8+f.quad[i][0]*.2,p[1]*.8+f.quad[i][1]*.2]);
+  if(now-since<1500)return need('move',now);
+  if(auto.phase==='table'){auto.phase='ball'}
+  ref.quad=base.quad;ref.tall=base.tall;ref.swap=base.swap;
+  const b=findBall(f,base.quad,base.swap,.07,.28);
+  if(!b){ball=null;return need(findBall(f,base.quad,base.swap,.6,.52)?'off':'ball',now)}
+  if(!ball||Math.hypot(b.u-ball.u,b.v-ball.v)>.03){ball=b;bSince=now;return}
+  if(now-bSince<1200)return;
+  ref.col=b.col;ref.bsz=0;LUT=null;saveRef();startIntro()},200)}
+
+// ---- the match intro ----
+function introLines(){const T=(t,pos)=>P.filter(p=>p.team===t&&p.pos===pos).map(p=>p.say),list=a=>a.slice(0,-1).join(', ')+' and '+a[a.length-1];
+ const team=(t,a,b)=>['',a+' '+TEAM[t].say+'! In goal, '+T(t,'Goalie')[0]+'. '+b+' '+list(T(t,'Forward'))+'!'];
+ const G={};[...S.matches,S.cur].forEach(m=>m.goals.forEach(g=>{if(g.pid&&!g.own)G[g.pid]=(G[g.pid]||0)+1}));const top=Object.entries(G).sort((a,b)=>b[1]-a[1])[0];
+ const extra=['Your referee is Doug. He does not accept bribes. He might accept snacks.','Eleven little men a side, and not one of them can bend his knees.','No spinning, no excuses, and no crying to the referee.','In the midfield, keep an eye on '+pick(T('B','Midfield'))+' and '+pick(T('R','Midfield'))+'.','The crowd is on its feet. The players have no choice, they are bolted to a pole.','Bragging rights are on the line, and possibly the dishes.'].sort(()=>Math.random()-.5).map(t=>['',t]);
+ if(top)extra.unshift(['','The man to stop is '+byId[top[0]].say+', with '+top[1]+' career goal'+(top[1]>1?'s':'')+'.']);
+ return{open:['welcome','Ladies and gentlemen, welcome to the Foos League!'],teams:[team('B',pick(['In blue,','Wearing blue,']),pick(['Up front,','Leading the attack,'])),team('R',pick(['And in red,','Across the table, in red,']),pick(['Up front,','Leading the attack,']))],extra,close:['',pick(['Hands on the rods. Here we go!','Players, take your rods. It is time to play!','Hands on the rods. Let us play foosball!'])]}}
+const INTRO=30;
+function startIntro(){clearInterval(auto.tm);const id=++auto.id;auto.phase='intro';ref.auto=false;ref.state='off';ref.mode='';ref.hist=[];
+ const t0=performance.now(),el=()=>(performance.now()-t0)/1000,I=introLines(),live=()=>auto.id===id;let k=1,talking=true,beeped=4;
+ setMsg('<b>Table and ball found.</b> Match intro','match intro');
+ const speak=(line,then)=>{const a=el(),clip=CL[line[0]]&&CL[line[0]].length;playQueue([line],()=>{if(!live())return;const took=el()-a;if(!clip&&took>1)k=Math.min(2,Math.max(.5,k*.4+.6*took/estSec(line[1])));then()})};
+ const q=[I.open,...I.teams];
+ const step=()=>{if(!live())return;if(q.length)return speak(q.shift(),step);
+  const left=INTRO-el()-estSec(I.close[1])*k,i=I.extra.findIndex(l=>estSec(l[1])*k<=left+1);
+  if(i>=0)return speak(I.extra.splice(i,1)[0],step);
+  // keep the closing line for the last moments before the whistle
+  setTimeout(()=>{if(live())speak(I.close,()=>{talking=false})},Math.max(0,left*1000))};
+ if(CL.intro&&CL.intro.length)playQueue([['intro','']],()=>{talking=false});else step();
+ const own=CL.intro&&CL.intro.length;
+ auto.tm=setInterval(()=>{if(!live())return;const left=INTRO-el();
+  if(!own&&!talking&&left>0&&left<3.05&&Math.ceil(left)<beeped){beeped=Math.ceil(left);beep(beeped===1?1046:880)}
+  if(talking&&el()<120||!own&&left>0)return;
+  const go=()=>{stopAuto();whistle();setAuto(true);stat('watching for goals');if(CL.play&&CL.play.length)setTimeout(()=>playQueue([['play','']]),900)};go()},100);
+}
+
+// If the phone gets bumped or turned, line the field up again. Only a clean, steady view of the whole table counts.
+let relockTm=null;
+function relock(tries=6){clearInterval(relockTm);let last=null;relockTm=setInterval(()=>{if(tries--<=0||!vid.videoWidth)return clearInterval(relockTm);
+  const f=measureField();if(judge(f)||f.ends.rods<7){last=null;return}
+  if(last&&last.tall===f.tall&&qGap(last.quad,f.quad)<.01){clearInterval(relockTm);if(ref.tall!==f.tall||ref.swap!==f.ends.swap||qGap(ref.quad,f.quad)>.012){ref.quad=f.quad;ref.tall=f.tall;ref.swap=f.ends.swap;LUT=null;saveRef()}}
+  last=f},500)}
 
 // ---- per-pixel lookup, rebuilt when the box, camera shape or ends change ----
 let LUT=null;const VB=64,LONG=320;
@@ -415,7 +533,7 @@ ov.onpointerdown=e=>{e.preventDefault();const p=rel(e);try{ov.setPointerCapture(
   const R=Math.max(6,Math.round(vid.videoWidth*.012)),X=Math.floor(p.x*work.width),Y=Math.floor(p.y*work.height),d=wx.getImageData(X-R,Y-R,2*R+1,2*R+1).data,px=[];
   for(let i=0;i<d.length;i+=4){const[h,sa,va]=hsv3(d[i],d[i+1],d[i+2]);const field=h>=80&&h<=190;const q=i/4,dx=q%(2*R+1)-R,dy=((q/(2*R+1))|0)-R;if(!field&&sa>=.12&&va>=.2)px.push([-(dx*dx+dy*dy),d[i],d[i+1],d[i+2]])}px.sort((a,b)=>b[0]-a[0]);
   if(!px.length){const c=(R*(2*R+1)+R)*4;px.push([0,d[c],d[c+1],d[c+2]])}const top=px.slice(0,Math.max(5,Math.ceil(px.length*.4)));
-  ref.col=[0,1,2].map(c=>top.reduce((s,q)=>s+q[c+1],0)/top.length);ref.bsz=0;saveRef();stat('ball color saved. Is the green circle on the ball? Tap again if not');ui()}};
+  ref.ballCol=ref.col=[0,1,2].map(c=>top.reduce((s,q)=>s+q[c+1],0)/top.length);ref.bsz=0;saveRef();stat('ball color saved. Is the green circle on the ball? Tap again if not');ui()}};
 ov.onpointermove=e=>{if(grab>=0){e.preventDefault();const p=rel(e);ref.quad[grab]=[p.x,p.y]}};
 ov.onpointerup=ov.onpointercancel=()=>{if(grab>=0){grab=-1;saveRef();LUT=null}};
 
@@ -439,10 +557,12 @@ function scorerFromHistory(team){const now=performance.now();let best=null,bs=9;
  return best?best.id:null}
 
 // ---- every frame ----
-function loop(){if(!vid.srcObject)return;requestAnimationFrame(loop);
+let camShape='';
+function loop(){if(!vid.srcObject){looping=false;return}requestAnimationFrame(loop);
+ const shape=vid.videoWidth+'x'+vid.videoHeight;if(vid.videoWidth&&shape!==camShape){if(camShape&&ref.auto)relock(20);camShape=shape}
  if(vid.videoWidth){const cam=$('.cam'),t=$('.sbar.top').offsetHeight,bt=$('.sbar.bot').offsetHeight,AW=innerWidth,AH=Math.max(100,innerHeight-t-bt),ar=vid.videoWidth/vid.videoHeight;
   let w=AW,h=w/ar;if(h>AH){h=AH;w=h*ar}cam.style.width=w+'px';cam.style.height=h+'px';cam.style.left=(AW-w)/2+'px';cam.style.top=(t+(AH-h)/2)+'px'}
- ov.width=ov.clientWidth;ov.height=ov.clientHeight;ox.clearRect(0,0,ov.width,ov.height);if(!ref.quad||!vid.videoWidth)return;
+ ov.width=ov.clientWidth;ov.height=ov.clientHeight;ox.clearRect(0,0,ov.width,ov.height);if(!ref.quad||!vid.videoWidth||auto.phase==='table')return;
  const OW=ov.width,OH=ov.height,{toImg}=maps(),P2=(u,v)=>{const[x,y]=hap(toImg,u,v);return[x*OW,y*OH]};
  const line=(a,b,c,w)=>{ox.strokeStyle=c;ox.lineWidth=w;ox.beginPath();ox.moveTo(...P2(...a));ox.lineTo(...P2(...b));ox.stroke()};
  ox.fillStyle='rgba(255,210,58,.08)';ox.strokeStyle='#ffd23a';ox.lineWidth=2;ox.beginPath();ref.quad.forEach(([x,y],i)=>i?ox.lineTo(x*OW,y*OH):ox.moveTo(x*OW,y*OH));ox.closePath();ox.fill();ox.stroke();
@@ -451,7 +571,7 @@ function loop(){if(!vid.srcObject)return;requestAnimationFrame(loop);
  [[0,-1,'#4f74ff','BLUE GOAL'],[1,1,'#ff5a5a','RED GOAL']].forEach(([u,dir,c,t])=>{line([u,.33],[u,.67],c,7);let[x,y]=P2(u+dir*.07,.5);if(x<20||y<20||x>OW-20||y>OH-20)[x,y]=P2(u-dir*.06,.85);
   ox.font='bold 13px Archivo,sans-serif';ox.textAlign='center';ox.lineWidth=4;ox.strokeStyle='rgba(0,0,0,.8)';ox.strokeText(t,x,y);ox.fillStyle=c;ox.fillText(t,x,y)});
  const big=ref.mode==='corners';ref.quad.forEach(([x,y])=>{ox.fillStyle=big?'rgba(255,210,58,.35)':'transparent';ox.beginPath();ox.arc(x*OW,y*OH,big?26:0,0,7);ox.fill();ox.fillStyle='#ffd23a';ox.beginPath();ox.arc(x*OW,y*OH,big?11:6,0,7);ox.fill();ox.strokeStyle='#000';ox.lineWidth=2;ox.stroke()});
- if(!ref.col)return;const b=scan(),now=performance.now();
+ if(!ref.col||auto.phase==='ball')return;const b=scan(),now=performance.now();
  if(ref.men)for(let k=1;k<=8;k++)(ref.men[k]||[]).forEach(v=>{const[x,y]=P2(RU(k),v);ox.fillStyle=RODT[k]==='B'?'#6f8dff':'#ff6b6b';ox.beginPath();ox.arc(x,y,5,0,7);ox.fill()});
  if(b){ox.strokeStyle='#4ee07a';ox.lineWidth=3;ox.beginPath();ox.arc(b.ix*OW,b.iy*OH,12,0,7);ox.stroke();
   ref.hist.push({t:now,x:b.x,y:b.y,men:ref.men});if(ref.hist.length>120)ref.hist.shift();ref.lastSeen=now;if(ref.state==='wait'&&ref.auto){ref.state='live';stat('ball in play')}}
