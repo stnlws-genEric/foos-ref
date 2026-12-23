@@ -102,6 +102,7 @@ dialog::backdrop{background:rgba(0,0,0,.7)}.modes{display:grid;gap:10px}.modes b
     <p class="status" id="refStat2">Status: <i>not set up</i></p>
     <label class="hint">Ball color match <input type="range" id="tol" min="20" max="120" value="55"></label>
     <p class="hint">The table and ball are found by themselves each time you tap New game. Set up by hand is only a fallback. Raise Ball color match if the green circle loses the ball; lower it if the circle jumps to other things.</p>
+    <details><summary class="hint">Camera log (if something goes wrong, send Claude a screenshot of this)</summary><p class="hint" id="ver"></p><pre id="camLog" style="font-size:12px;white-space:pre-wrap;max-height:50vh;overflow:auto"></pre></details>
   </div>
 </section>
 <section id="roster"><h2>Rosters</h2><div class="grid2"><div class="card" id="rB"></div><div class="card" id="rR"></div></div></section>
@@ -175,8 +176,9 @@ const fill=(t,o)=>t.replace(/\{(\w+)\}/g,(m,k)=>o[k]??'');
 
 // ---------- audio ----------
 let AC=null;const ac=()=>AC||(AC=new (window.AudioContext||window.webkitAudioContext)());
-function beep(f=880,d=.12,v=.25){try{const a=ac(),o=a.createOscillator(),g=a.createGain();o.frequency.value=f;g.gain.value=v;o.connect(g).connect(a.destination);o.start();g.gain.exponentialRampToValueAtTime(.001,a.currentTime+d);o.stop(a.currentTime+d)}catch(e){}}
-function whistle(){try{const a=ac(),t=a.currentTime,o=a.createOscillator(),l=a.createOscillator(),lg=a.createGain(),g=a.createGain();
+function wakeSound(){try{const a=ac();if(a.state!=='running')a.resume().catch(()=>{})}catch(e){}}
+function beep(f=880,d=.12,v=.25){try{wakeSound();const a=ac(),o=a.createOscillator(),g=a.createGain();o.frequency.value=f;g.gain.value=v;o.connect(g).connect(a.destination);o.start();g.gain.exponentialRampToValueAtTime(.001,a.currentTime+d);o.stop(a.currentTime+d)}catch(e){}}
+function whistle(again){try{const a=ac();if(a.state!=='running'&&!again){let done=false;const go=()=>{if(!done){done=true;whistle(true)}};a.resume().then(go,go);setTimeout(go,600);return}const t=a.currentTime,o=a.createOscillator(),l=a.createOscillator(),lg=a.createGain(),g=a.createGain();
  o.type='triangle';o.frequency.value=2900;l.frequency.value=38;lg.gain.value=160;l.connect(lg).connect(o.frequency);
  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.35,t+.03);g.gain.setValueAtTime(.35,t+.75);g.gain.linearRampToValueAtTime(0,t+.9);
  o.connect(g).connect(a.destination);o.start(t);l.start(t);o.stop(t+.95);l.stop(t+.95)}catch(e){}}
@@ -206,6 +208,7 @@ function startCountdown(team,pid,own){
  let n=10;const N=$('#cdNum');N.classList.remove('go');N.textContent=n;$('#cdHint').textContent='Next ball in';
  ref.state='cd';if(ref.auto)relock();
  cdT=setInterval(()=>{n--;if(n>0){N.textContent=n;N.classList.add('pop');setTimeout(()=>N.classList.remove('pop'),150);if(n<=3)beep(n===1?1046:880)}
+  else if(ref.auto&&cam.want&&!camOK()&&n>-45){N.textContent='…';$('#cdHint').textContent='Restarting the camera'}
   else{clearInterval(cdT);N.textContent='PLAY!';N.classList.add('go');whistle();if(typeof stat==='function'&&ref.auto)stat('watching for goals');if(CL.play&&CL.play.length)setTimeout(()=>playQueue([['play','']]),900);ref.state='wait';setTimeout(()=>$('#cd').classList.remove('on'),1200)}},1000);
 }
 $('#cdSkip').onclick=()=>{clearInterval(cdT);$('#cd').classList.remove('on');whistle();ref.state='wait'};
@@ -299,35 +302,67 @@ try{const o=JSON.parse(localStorage.getItem(KEY+'.ref'))||{};Object.assign(ref,o
  ref.state='off';ref.auto=false;ref.hist=[]}catch(e){}
 window.__ref=ref;
 const saveRef=()=>{try{localStorage.setItem(KEY+'.ref',JSON.stringify({quad:ref.quad,col:ref.col,swap:ref.swap,tall:ref.tall,ballCol:ref.ballCol}))}catch(e){}};
+// ---- camera guard ----
+// On iPhones the robot voice can pause the video and mute the camera (WebKit bug 218815). So the app checks that new
+// pictures keep arriving, restarts the camera itself once the voice is done, and never blows a whistle on a frozen picture.
+const VERSION='Dec 23, build 5';
+const cam={want:false,last:0,bad:0,tries:0,busy:false,next:0,gen:0,ct:-1,told:false};window.__cam=cam;
+let camLog=[];try{camLog=JSON.parse(localStorage.getItem('foos.camlog'))||[]}catch(e){}
+function note(t){camLog.push(new Date().toLocaleTimeString('en-US')+'  '+t);camLog=camLog.slice(-60);try{localStorage.setItem('foos.camlog',JSON.stringify(camLog))}catch(e){}const el=$('#camLog');if(el)el.textContent=camLog.slice().reverse().join('\n')}
+const talkingNow=()=>!!(window.speechSynthesis&&speechSynthesis.speaking);
+const track=()=>vid.srcObject&&vid.srcObject.getVideoTracks()[0];
+function camOK(){const t=track();return !!t&&t.readyState==='live'&&!t.muted&&!vid.paused&&performance.now()-cam.last<700&&!dead(performance.now())}
+// A real camera picture always flickers a little. The very same pixels for 3 seconds, or solid black, is a dead picture.
+const pk=document.createElement('canvas');pk.width=pk.height=48;const pkx=pk.getContext('2d',{willReadFrequently:true});
+function sameCheck(now){try{pkx.drawImage(vid,vid.videoWidth/2-24,vid.videoHeight/2-24,48,48,0,0,48,48);const d=pkx.getImageData(0,0,48,48).data;let h=0,sum=0;for(let i=0;i<d.length;i++){h=(h*31+d[i])|0;if(i%4!==3)sum+=d[i]}
+  if(h!==cam.hash&&sum>48*48*3*2){cam.hash=h;cam.same=0}else if(!cam.same)cam.same=now}catch(e){cam.same=0}}
+const dead=now=>cam.same&&now-cam.same>3000;
+const camWhy=()=>{const t=track();return !t?'no camera':t.readyState!=='live'?'camera ended':t.muted?'camera muted':vid.paused?'video paused':dead(performance.now())?'picture not changing':'no new pictures'};
+async function camOpen(plain){const v={facingMode:'environment',width:{ideal:1280}};if(!plain)v.frameRate={ideal:60};
+ const st=await navigator.mediaDevices.getUserMedia({video:v,audio:false});vid.srcObject=st;cam.last=0;cam.same=0;watchFrames();await vid.play()}
+async function camRestart(){if(cam.busy)return;cam.busy=true;cam.tries++;cam.next=performance.now()+Math.min(10000,1500+cam.tries*1000);note('restarting camera, try '+cam.tries);
+ let over=false;const limit=setTimeout(()=>{over=true;cam.busy=false},6000);
+ try{const o=vid.srcObject;if(o)o.getTracks().forEach(t=>t.stop());await camOpen(cam.tries>1)}catch(e){note('restart failed: '+(e&&e.name||e))}clearTimeout(limit);if(!over)cam.busy=false}
+setInterval(()=>{if(!cam.want||document.visibilityState!=='visible')return;const now=performance.now();
+ if(!vid.requestVideoFrameCallback&&vid.currentTime!==cam.ct){cam.ct=vid.currentTime;cam.last=now}
+ if(vid.videoWidth)sameCheck(now);
+ if(camOK()){if(cam.bad){note('camera back after '+((now-cam.bad)/1000).toFixed(1)+' s');cam.bad=0;cam.tries=0;cam.told=false;ref.hist=[];if(ref.state==='live')ref.state='wait';if(ref.auto){relock(20);stat('watching for goals')}}return}
+ if(!cam.bad){cam.bad=now;cam.next=0;note('camera stopped: '+camWhy()+(talkingNow()?' (while talking)':''));stat('camera paused, restarting it')}
+ if(vid.srcObject&&vid.paused)vid.play().catch(()=>{});
+ if(talkingNow()&&now-cam.bad<40000){cam.next=now+700;return} // a restart during speech would only be muted again
+ if(!cam.next)cam.next=now+700;
+ if(!cam.busy&&now>cam.next)camRestart();
+ if(cam.tries>=4&&!cam.told){cam.told=true;note('asked for a tap');playQueue([['','The camera stopped and I can not restart it. Tap the screen once.']])}},200);
 const vid=$('#vid'),ov=$('#ov'),ox=ov.getContext('2d'),work=document.createElement('canvas'),wx=work.getContext('2d',{willReadFrequently:true});
 let wake=null;
 async function keepAwake(){try{if(wake&&!wake.released)return true;wake=await navigator.wakeLock.request('screen');return true}catch(e){return false}}
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'||!vid.srcObject)return;keepAwake();try{ac().resume()}catch(e){}vid.play().catch(()=>{})});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'||!vid.srcObject)return;note('app back on screen');cam.last=performance.now();keepAwake();try{ac().resume()}catch(e){}vid.play().catch(()=>{})});
 const stat=t=>{$('#refStat').innerHTML=$('#refStat2').innerHTML='Status: <i>'+esc(t)+'</i>'};
 const portrait=()=>typeof ref.tall==='boolean'?ref.tall:vid.videoHeight>vid.videoWidth; // is the table's long side up-and-down in the picture?
 const ready=()=>ref.quad&&ref.col;
 const SP=.1403,RU=k=>.5+(k-4.5)*SP;  // rod spots along the green field, measured from Steven's overhead and end-view photos (goalie rods at the very ends of the green)
-async function camStart(){if(vid.srcObject){if(vid.srcObject.getVideoTracks().some(t=>t.readyState==='live')){keepAwake();vid.play().catch(()=>{});return true}vid.srcObject=null}try{
- const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280}},audio:false});
- vid.srcObject=st;await vid.play();$('#camMsg').style.display='none';stat(ready()?'camera on':'not set up yet');
- awakeOK=await keepAwake();
- if(!looping){looping=true;requestAnimationFrame(loop)}return true}catch(e){$('#camMsg').textContent='The camera is blocked here. Open the app from its own web address. The team Goal buttons still work.';stat('camera unavailable');return false}}
+async function camStart(){cam.want=false;try{
+ if(!(track()&&track().readyState==='live'&&!track().muted&&!vid.paused))await camOpen();
+ $('#camMsg').style.display='none';stat(ready()?'camera on':'not set up yet');cam.last=performance.now()+1500;cam.bad=0;cam.tries=0;cam.next=0;cam.want=true;note('camera on '+vid.videoWidth+'x'+vid.videoHeight);
+ awakeOK=await keepAwake();if(!awakeOK)note('could not keep the screen awake');
+ if(!looping){looping=true;requestAnimationFrame(loop)}return true}catch(e){note('camera blocked: '+(e&&e.name||e));$('#camMsg').textContent='The camera is blocked here. Open the app from its own web address. The team Goal buttons still work.';stat('camera unavailable');return false}}
 let pending=false,awakeOK=true,looping=false;
 function setAuto(on){ref.auto=on;ref.state=on?'wait':'off';ref.hist=[];if(typeof ui==='function')ui()}
 function beginAuto(){startIntro()}
 // ---- full-screen camera view with a 2-step guided setup ----
 const stage=$('#stage');
 function openStage(){stage.classList.remove('off');ui()}
-function closeStage(){if(auto.phase)stopAuto(true);stage.classList.add('off');ref.mode=ready()?'':ref.mode;pending=false}
+function closeStage(){note('camera view closed');if(auto.phase)stopAuto(true);stage.classList.add('off');ref.mode=ready()?'':ref.mode;pending=false}
 function startSetup(){stopAuto();const fresh=!ref.quad;if(fresh)ref.quad=[[.15,.12],[.85,.12],[.85,.88],[.15,.88]];ref.mode='corners';LUT=null;openStage();
  if(fresh){const tryIt=(n)=>{if(vid.videoWidth&&autoSnap())stat('field found. Drag any dot that is off');else if(n>0)setTimeout(()=>tryIt(n-1),400)};setTimeout(()=>tryIt(10),600)}}
 function ui(){const g=$('#guide'),B=$('#stBtns');let h='',btn='';
- if(auto.phase){h=auto.msg;btn='<button data-a="manual">Set up by hand</button>'}
+ if(auto.phase){h=auto.msg}
+ else if(ref.auto){h='<b>'+(isSeason(S.cur)?'Season':'Casual')+' game.</b> Watching for goals. Leave this screen open.';btn='<button data-a="undo">Undo goal</button>'}
  else if(ref.mode==='corners'){h='<b>Step 1 of 2.</b> The dots should sit on the 4 corners of the green field. Tap Auto-find, then drag any dot that is off. The goal labels should be at the right ends.';
   btn='<button data-a="snap">Auto-find</button><button data-a="swap">Swap ends</button><button class="pri" data-a="next">Next: the ball</button>'}
  else if(ref.mode==='ball'){h='<b>Step 2 of 2.</b> Set the ball out in the open and tap it. A green circle should stick to it.';
   btn='<button data-a="back">Back</button><button class="pri" data-a="start"'+(ref.col?'':' disabled')+'>'+(pending?'Start game':'Done')+'</button>'}
- else{h=ref.auto?'<b>'+(isSeason(S.cur)?'Season':'Casual')+' game.</b> Watching for goals. Leave this screen open.':'Camera view';
+ else{h='Camera view';
   btn='<button data-a="redo">Set up by hand</button><button data-a="swap">Swap ends</button><button data-a="auto">Auto-ref: '+(ref.auto?'ON':'off')+'</button><button data-a="undo">Undo goal</button>'}
  g.innerHTML=h;B.innerHTML=btn}
 $('#stBtns').onclick=e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
@@ -337,11 +372,13 @@ $('#stBtns').onclick=e=>{const b=e.target.closest('button');if(!b)return;const a
  else if(a==='back'){ref.mode='corners'}
  else if(a==='start'){ref.mode='';saveRef();if(pending){pending=false;beginAuto()}else stat('setup saved')}
  else if(a==='redo'){setAuto(false);startSetup()}
- else if(a==='manual'){startSetup();pending=true}
+
  else if(a==='auto'){if(ready()){setAuto(!ref.auto);stat(ref.auto?'watching for goals':'paused')}}
  else if(a==='undo')undo();
  ui()};
-$('#stClose').onclick=closeStage;
+// Closing during a game takes two taps, so a mount or a stray finger can't end it
+let closeAt=0;$('#stClose').onclick=()=>{if((auto.phase||ref.auto)&&performance.now()-closeAt>3000){closeAt=performance.now();$('#stClose').textContent='Tap again';setTimeout(()=>$('#stClose').textContent='Close',3000);return}closeAt=0;$('#stClose').textContent='Close';closeStage()};
+stage.addEventListener('pointerdown',()=>{wakeSound();if(cam.want&&cam.bad&&!camOK()){cam.tries=0;camRestart()}});
 $('#openCam').onclick=async()=>{openStage();await camStart();if(!ready())startSetup();ui()};
 $('#redo').onclick=async()=>{setAuto(false);startSetup();await camStart();ui()};
 // New game asks Season or Casual. That second tap is the last one needed: everything a phone only
@@ -349,7 +386,6 @@ $('#redo').onclick=async()=>{setAuto(false);startSetup();await camStart();ui()};
 document.querySelectorAll('[data-new]').forEach(b=>b.onclick=()=>$('#mode').showModal());
 $('#modeNo').onclick=()=>$('#mode').close();
 document.querySelectorAll('#mode [data-m]').forEach(b=>b.onclick=async()=>{const mode=b.dataset.m;$('#mode').close();
- try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
  try{ac().resume();beep(660,.08,.1)}catch(e){}
  clearInterval(cdT);$('#cd').classList.remove('on');setAuto(false);stopAuto();pending=false;
  playQueue([['',(mode==='season'?'Season':'Casual')+' game. Put me above the table, looking straight down.']]);
@@ -461,7 +497,7 @@ function startSeek(){clearInterval(auto.tm);const id=++auto.id;auto.phase='table
   // speak a new problem after it has lasted a moment; repeat the same one less and less often
   const fresh=k!==told&&now-whySince>(k==='ball'?600:k==='off'?2500:3500)&&(now>nextTalk||k==='ball'&&told!=='off'||k==='off');
   if(k!=='move'||now-whySince>6000)if(fresh||now>nextTalk&&now-whySince>2500){if(k!==told)gap=9000;told=k;playQueue([['',HINT[k][0]]]);nextTalk=now+gap+3000;gap=Math.min(45000,gap*1.5)}};
- auto.tm=setInterval(()=>{if(auto.id!==id)return;const now=performance.now();if(!vid.videoWidth)return;
+ auto.tm=setInterval(()=>{if(auto.id!==id)return;const now=performance.now();if(!vid.videoWidth)return;if(!camOK()){since=now;bSince=now;whySince=now;return}
   const f=measureField(),bad=judge(f);
   if(bad){if(base&&now-base.ok<1200)return;base=null;ball=null;return need(bad,now)} // a hand crossing the table is forgiven for a moment
   if(!base||base.tall!==f.tall||base.swap!==f.ends.swap||qGap(base.quad,f.quad)>.025){base={quad:f.quad,tall:f.tall,swap:f.ends.swap,ok:now};since=now;ball=null;return need('move',now)}
@@ -483,7 +519,7 @@ function introLines(){const T=(t,pos)=>P.filter(p=>p.team===t&&p.pos===pos).map(
  if(top)extra.unshift(['','The man to stop is '+byId[top[0]].say+', with '+top[1]+' season goal'+(top[1]>1?'s':'')+'.']);
  return{open:['welcome','Ladies and gentlemen, welcome to the Foos League!'],teams:[team('B',pick(['In blue,','Wearing blue,']),pick(['Up front,','Leading the attack,'])),team('R',pick(['And in red,','Across the table, in red,']),pick(['Up front,','Leading the attack,']))],extra,close:['',pick(['Hands on the rods. Here we go!','Players, take your rods. It is time to play!','Hands on the rods. Let us play foosball!'])]}}
 const INTRO=30;
-function startIntro(){clearInterval(auto.tm);const id=++auto.id;auto.phase='intro';ref.auto=false;ref.state='off';ref.mode='';ref.hist=[];
+function startIntro(){note('table and ball found, intro');clearInterval(auto.tm);const id=++auto.id;auto.phase='intro';ref.auto=false;ref.state='off';ref.mode='';ref.hist=[];
  const t0=performance.now(),el=()=>(performance.now()-t0)/1000,I=introLines(),live=()=>auto.id===id;let k=1,talking=true,beeped=4;
  setMsg('<b>Table and ball found.</b> Match intro','match intro');
  const speak=(line,then)=>{const a=el(),clip=CL[line[0]]&&CL[line[0]].length;playQueue([line],()=>{if(!live())return;const took=el()-a;if(!clip&&took>1)k=Math.min(2,Math.max(.5,k*.4+.6*took/estSec(line[1])));then()})};
@@ -498,12 +534,13 @@ function startIntro(){clearInterval(auto.tm);const id=++auto.id;auto.phase='intr
  auto.tm=setInterval(()=>{if(!live())return;const left=INTRO-el();
   if(!own&&!talking&&left>0&&left<3.05&&Math.ceil(left)<beeped){beeped=Math.ceil(left);beep(beeped===1?1046:880)}
   if(talking&&el()<120||!own&&left>0)return;
-  const go=()=>{stopAuto();whistle();setAuto(true);stat('watching for goals');if(CL.play&&CL.play.length)setTimeout(()=>playQueue([['play','']]),900)};go()},100);
+  if(!camOK()&&el()<INTRO+45){setMsg('<b>Restarting the camera.</b> The whistle comes next','camera paused, restarting it');return}
+  const go=()=>{note('whistle, game on');stopAuto();whistle();setAuto(true);stat('watching for goals');if(CL.play&&CL.play.length)setTimeout(()=>playQueue([['play','']]),900)};go()},100);
 }
 
 // If the phone gets bumped or turned, line the field up again. Only a clean, steady view of the whole table counts.
 let relockTm=null;
-function relock(tries=6){clearInterval(relockTm);let last=null;relockTm=setInterval(()=>{if(tries--<=0||!vid.videoWidth)return clearInterval(relockTm);
+function relock(tries=6){clearInterval(relockTm);let last=null;relockTm=setInterval(()=>{if(!vid.videoWidth||tries<=0)return clearInterval(relockTm);if(!camOK())return;tries--;
   const f=measureField();if(judge(f)||f.ends.rods<7){last=null;return}
   if(last&&last.tall===f.tall&&qGap(last.quad,f.quad)<.01){clearInterval(relockTm);if(ref.tall!==f.tall||ref.swap!==f.ends.swap||qGap(ref.quad,f.quad)>.012){ref.quad=f.quad;ref.tall=f.tall;ref.swap=f.ends.swap;LUT=null;saveRef()}}
   last=f},500)}
@@ -565,19 +602,50 @@ function manIndex(k,ys,y){const n=RODN[k];
  const sp=m>=2?(ys[m-1]-ys[0])/(m-1):1/n;let bj=0,bv=1e9;
  for(let j=0;j<=n-m;j++){const top=ys[0]-j*sp,bot=ys[m-1]+(n-m-j)*sp;const v=(j>0?Math.max(0,top+.02):0)+(n-m-j>0?Math.max(0,.98-bot):0);if(v<bv){bv=v;bj=j}}
  return Math.min(n-1,bj+bi)}
-function scorerFromHistory(team){const now=performance.now();let best=null,bs=9;
- for(let i=ref.hist.length-1;i>=0;i--){const h=ref.hist[i];if(now-h.t>3500)break;
-  for(let k=1;k<=8;k++){if(RODT[k]!==team)continue;const dx=Math.abs(h.x-RU(k));if(dx>.06)continue;
-   const ys=h.men&&h.men[k];const idx=manIndex(k,ys,h.y);const dy=ys&&ys.length?Math.min(...ys.map(my=>Math.abs(my-h.y))):.05;
-   if(dy<.09){const p=P.find(p=>p.rod===k&&p.idx===idx);if(p)return p.id}
-   const sc=dx+dy;if(sc<bs){bs=sc;best=P.find(p=>p.rod===k&&p.idx===idx)}}}
- if(best)return best.id;
- let bd=9;for(let i=ref.hist.length-1;i>=0;i--){const h=ref.hist[i];if(now-h.t>3500)break;
-  for(let k=1;k<=8;k++){if(RODT[k]!==team)continue;const d=Math.abs(h.x-RU(k));if(d<bd){bd=d;const idx=manIndex(k,h.men&&h.men[k],h.y);best=P.find(p=>p.rod===k&&p.idx===idx)}}}
- return best?best.id:null}
+// A ball nobody touches rolls straight at a steady pace. So the track is cut into straight, steady pieces, and only
+// the joints between pieces can be hits: a change of direction or speed, at a spot a man can reach. Rolling past a
+// man leaves no joint, so he gets nothing. x runs goal to goal, y across; both are measured in table lengths.
+const TRK={pos:.004,tim:.003,cost:26,turn:.12,slow:.1,reachX:.075,reachY:.062};
+function pieces(p){const n=p.length,C=[[0,0,0,0,0,0,0,0,0]];
+ p.forEach(q=>{const c=C[C.length-1],t=q.t-p[0].t;C.push([c[0]+1,c[1]+t,c[2]+q.X,c[3]+q.Y,c[4]+t*t,c[5]+t*q.X,c[6]+t*q.Y,c[7]+q.X*q.X,c[8]+q.Y*q.Y])});
+ const XY=[0];p.forEach((q,i)=>XY.push(XY[i]+q.X*q.Y));
+ const misfit=(a,b)=>{const m=b-a;if(m<3)return 0;const d=C[b].map((v,i)=>v-C[a][i]),tt=d[4]-d[1]*d[1]/m||1e-9,tx=d[5]-d[1]*d[2]/m,ty=d[6]-d[1]*d[3]/m,vx=tx/tt,vy=ty/tt;
+  const rx=Math.max(0,d[7]-d[2]*d[2]/m-vx*tx),ry=Math.max(0,d[8]-d[3]*d[3]/m-vy*ty),rxy=XY[b]-XY[a]-d[2]*d[3]/m-vx*ty,v=Math.hypot(vx,vy),cx=v>.02?vx/v:1,cy=v>.02?vy/v:0;
+  const along=cx*cx*rx+2*cx*cy*rxy+cy*cy*ry,off=rx+ry-along,s=TRK.pos**2;return along/(s+(v*TRK.tim)**2)+off/s};
+ const best=[0],from=[0];for(let b=1;b<=n;b++){let m=1e18,f=0;for(let a=0;a<b;a++){const c=best[a]+misfit(a,b)+TRK.cost+(b-a===1?6:0);if(c<m){m=c;f=a}}best[b]=m;from[b]=f}
+ const cut=[];for(let b=n;b>0;b=from[b])cut.unshift([from[b],b]);return cut}
+// position and speed of one piece near one of its ends, from the frames closest to the joint
+function near(p,a,b,atEnd){let q=p.slice(a,b);if(q.length>3){const e=atEnd?q[q.length-1].t:q[0].t,w=q.filter(r=>Math.abs(r.t-e)<=.22);q=w.length>=3?w:atEnd?q.slice(-3):q.slice(0,3)}
+ const m=q.length,T=q.reduce((s,r)=>s+r.t,0)/m,X=q.reduce((s,r)=>s+r.X,0)/m,Y=q.reduce((s,r)=>s+r.Y,0)/m;let tt=0,tx=0,ty=0;q.forEach(r=>{tt+=(r.t-T)**2;tx+=(r.t-T)*(r.X-X);ty+=(r.t-T)*(r.Y-Y)});
+ return{m,T,X,Y,vx:tt?tx/tt:0,vy:tt?ty/tt:0,err:tt?TRK.pos/Math.sqrt(tt):0}}
+function manAt(p,i,X,Y,asp,strict){let best=null,bs=1e9;for(let k=1;k<=8;k++){const dx=Math.abs(X-RU(k));if(dx>TRK.reachX)continue;
+  let ys=null;for(const j of [i,i+1,i-1,i+2,i-2,i-3,i-5,i-8])if(p[j]&&p[j].men&&p[j].men[k]&&p[j].men[k].length===RODN[k]){ys=p[j].men[k];break}
+  if(!ys)ys=p[i].men&&p[i].men[k];const idx=manIndex(k,ys,Y/asp),dy=ys&&ys.length?Math.min(...ys.map(v=>Math.abs(v*asp-Y))):.05;if(dy>TRK.reachY)continue;
+  const s=(dx/TRK.reachX)**2+(dy/TRK.reachY)**2;if(s<bs){bs=s;best={k,idx,team:RODT[k],s}}}return best}
+// every hit on the track, oldest first
+function findHits(hist,asp){const L=hist.length&&hist[hist.length-1].t,p=hist.filter(h=>L-h.t<=4000).map(h=>({t:h.t/1000,X:h.x,Y:h.y*asp,men:h.men}));if(!p.length)return[];
+ const cut=pieces(p),out=[];
+ for(let c=1;c<cut.length;c++){const[a0,b0]=cut[c-1],[a1,b1]=cut[c],A=near(p,a0,b0,true),B=near(p,a1,b1,false),e=p[b0-1],f=p[a1],dt=Math.max(.001,f.t-e.t);
+  // a piece seen in only one frame has no speed of its own; use the jump to or from it
+  if(A.m<2){A.vx=c>1?(e.X-p[a0-1].X)/Math.max(.001,e.t-p[a0-1].t):0;A.vy=c>1?(e.Y-p[a0-1].Y)/Math.max(.001,e.t-p[a0-1].t):0;A.err=.3}
+  if(B.m<2){B.vx=(f.X-e.X)/dt;B.vy=(f.Y-e.Y)/dt;B.err=.006/dt}
+  const va=Math.hypot(A.vx,A.vy),vb=Math.hypot(B.vx,B.vy),dv=Math.hypot(B.vx-A.vx,B.vy-A.vy);
+  if(dv<Math.max(TRK.slow,TRK.turn*Math.max(va,vb),3*Math.hypot(A.err,B.err)))continue;
+  // where the two pieces meet, somewhere between the two frames
+  let bt=e.t,bd=1e9;for(let i=0;i<=10;i++){const t=e.t+dt*i/10,d=Math.hypot(A.X+A.vx*(t-A.T)-B.X-B.vx*(t-B.T),A.Y+A.vy*(t-A.T)-B.Y-B.vy*(t-B.T));if(d<bd){bd=d;bt=t}}
+  let X=B.m<2?e.X:A.m<2?f.X:(A.X+A.vx*(bt-A.T)+B.X+B.vx*(bt-B.T))/2,Y=B.m<2?e.Y:A.m<2?f.Y:(A.Y+A.vy*(bt-A.T)+B.Y+B.vy*(bt-B.T))/2;
+  const wall=(Y<.045||Y>asp-.045)&&A.vy*B.vy<0&&Math.abs(B.vx-A.vx)<.3*Math.max(va,.1);if(wall)continue;
+  const m=manAt(p,b0-1,X,Y,asp);if(m)out.push({t:bt,dv,...m})}
+ return out}
+function tableShape(){const q=ref.quad,W=vid.videoWidth,H=vid.videoHeight,d=(a,b)=>Math.hypot((q[a][0]-q[b][0])*W,(q[a][1]-q[b][1])*H),h=(d(0,1)+d(3,2))/2,v=(d(0,3)+d(1,2))/2;return Math.min(h,v)/Math.max(h,v)}
+// the last man of the scoring team who hit it; null if no hit was seen, and then only the team is announced
+function scorerFromHistory(team){const hits=findHits(ref.hist,tableShape()).filter(h=>h.team===team);if(!hits.length)return null;
+ const h=hits[hits.length-1],m=P.find(p=>p.rod===h.k&&p.idx===h.idx);return m?m.id:null}
 
 // ---- every frame ----
-let camShape='';
+let camShape='',fresh=true,frameT=0,frameOff=null,seen=null;
+function watchFrames(){const g=++cam.gen;if(!vid.requestVideoFrameCallback)return;fresh=false;frameOff=null;const f=(now,m)=>{if(g!==cam.gen)return;cam.last=performance.now();const t=(m.mediaTime||0)*1000;if(!m.mediaTime)frameT=now;else{if(frameOff===null||Math.abs(t+frameOff-now)>250)frameOff=now-t;frameT=t+frameOff}
+  fresh=true;if(vid.srcObject)vid.requestVideoFrameCallback(f)};vid.requestVideoFrameCallback(f)}
 function loop(){if(!vid.srcObject){looping=false;return}requestAnimationFrame(loop);
  const shape=vid.videoWidth+'x'+vid.videoHeight;if(vid.videoWidth&&shape!==camShape){if(camShape&&ref.auto)relock(20);camShape=shape}
  if(vid.videoWidth){const cam=$('.cam'),t=$('.sbar.top').offsetHeight,bt=$('.sbar.bot').offsetHeight,AW=innerWidth,AH=Math.max(100,innerHeight-t-bt),ar=vid.videoWidth/vid.videoHeight;
@@ -590,20 +658,21 @@ function loop(){if(!vid.srcObject){looping=false;return}requestAnimationFrame(lo
  // goal mouths sit just past each end of the green; labels go outside the field
  [[0,-1,'#4f74ff','BLUE GOAL'],[1,1,'#ff5a5a','RED GOAL']].forEach(([u,dir,c,t])=>{line([u,.33],[u,.67],c,7);let[x,y]=P2(u+dir*.07,.5);if(x<20||y<20||x>OW-20||y>OH-20)[x,y]=P2(u-dir*.06,.85);
   ox.font='bold 13px Archivo,sans-serif';ox.textAlign='center';ox.lineWidth=4;ox.strokeStyle='rgba(0,0,0,.8)';ox.strokeText(t,x,y);ox.fillStyle=c;ox.fillText(t,x,y)});
- const big=ref.mode==='corners';ref.quad.forEach(([x,y])=>{ox.fillStyle=big?'rgba(255,210,58,.35)':'transparent';ox.beginPath();ox.arc(x*OW,y*OH,big?26:0,0,7);ox.fill();ox.fillStyle='#ffd23a';ox.beginPath();ox.arc(x*OW,y*OH,big?11:6,0,7);ox.fill();ox.strokeStyle='#000';ox.lineWidth=2;ox.stroke()});
- if(!ref.col||auto.phase==='ball')return;const b=scan(),now=performance.now();
+ const big=ref.mode==='corners';ref.quad.forEach(([x,y])=>{ox.fillStyle=big?'rgba(255,210,58,.35)':'transparent';ox.beginPath();ox.arc(x*OW,y*OH,big?26:0,0,7);ox.fill();if(!big)return;ox.fillStyle='#ffd23a';ox.beginPath();ox.arc(x*OW,y*OH,11,0,7);ox.fill();ox.strokeStyle='#000';ox.lineWidth=2;ox.stroke()});
+ if(!ref.col||auto.phase==='ball')return;const now=performance.now();if(cam.want&&!camOK()){ref.lastSeen=now;return}const isNew=fresh;if(isNew){seen=scan();if(vid.requestVideoFrameCallback)fresh=false;else frameT=now}const b=seen;
  if(ref.men)for(let k=1;k<=8;k++)(ref.men[k]||[]).forEach(v=>{const[x,y]=P2(RU(k),v);ox.fillStyle=RODT[k]==='B'?'#6f8dff':'#ff6b6b';ox.beginPath();ox.arc(x,y,5,0,7);ox.fill()});
  if(b){ox.strokeStyle='#4ee07a';ox.lineWidth=3;ox.beginPath();ox.arc(b.ix*OW,b.iy*OH,12,0,7);ox.stroke();
-  ref.hist.push({t:now,x:b.x,y:b.y,men:ref.men});if(ref.hist.length>120)ref.hist.shift();ref.lastSeen=now;if(ref.state==='wait'&&ref.auto){ref.state='live';stat('ball in play')}}
+  const H=ref.hist,z=H[H.length-1];if(isNew&&!(z&&z.x===b.x&&z.y===b.y&&frameT-z.t<45))H.push({t:frameT,x:b.x,y:b.y,men:ref.men});while(H.length>300||H.length&&frameT-H[0].t>5000)H.shift();ref.lastSeen=now;if(ref.state==='wait'&&ref.auto){ref.state='live';stat('ball in play')}}
  else if(ref.auto&&ref.state==='live'&&ref.hist.length&&now-ref.lastSeen>250){const H=ref.hist,l=H[H.length-1],gone=now-ref.lastSeen;
   const end=l.x<.15?0:l.x>.85?1:-1,mouth=l.y>.12&&l.y<.88;
   if(end>=0&&mouth){// how fast was it heading into that end?
    let v=0;for(let i=H.length-2;i>=0;i--){if(l.t-H[i].t>=120){v=(l.x-H[i].x)/((l.t-H[i].t)/1000);break}}
    const shot=end===0?v<-.35:v>.35,need=shot?600:2200;
-   if(gone>=need){const team=end===0?'R':'B';ref.state='cd';stat('goal! next ball after the whistle');addGoal(team,scorerFromHistory(team),false,'cam');ref.hist=[]}
+   if(gone>=need){const team=end===0?'R':'B';ref.state='cd';stat('goal! next ball after the whistle');note('goal '+team);addGoal(team,scorerFromHistory(team),false,'cam');ref.hist=[]}
    else stat('ball near the '+(end===0?'blue':'red')+' goal…')}
   else if(gone>1500){ref.state='wait';stat('ball out of sight, waiting for it')}}
 }
+$('#ver').textContent='Version: '+VERSION;$('#camLog').textContent=camLog.slice().reverse().join('\n');
 render();loadClips();
 }
 </script>
