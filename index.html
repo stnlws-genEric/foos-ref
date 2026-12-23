@@ -72,8 +72,23 @@ table{width:100%;border-collapse:collapse}th,td{padding:8px 6px;border-bottom:1p
 .stem{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}.stem span{flex:1}
 .stem button{min-height:36px;padding:0 10px;font-size:14px}
 dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;max-width:420px}
+#missed{width:min(760px,96vw);max-width:none;max-height:92vh;max-height:92dvh;padding:14px;overflow:hidden}#missed[open]{display:flex;flex-direction:column}#missed h3{margin:0;font:28px/1.1 Anton,sans-serif}#missed .hint{margin:4px 0 8px}
+#msList{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 10px;align-content:start;outline:none}#msSave:disabled{opacity:.4}#msList h4{margin:6px 0 4px;font-weight:900}
+.ms{display:flex;gap:6px;margin-bottom:6px}.ms .add{flex:1;min-width:0;display:flex;align-items:center;gap:7px;text-align:left;padding:3px 8px;font-size:15px;line-height:1.15;overflow-wrap:anywhere}.ms .add span{flex:1;min-width:0}.ms .add b{font:22px Anton,sans-serif;color:var(--hot)}.ms .sub{flex:none;width:40px;padding:0;font-size:24px}#missed .tools{margin:10px 0 0}#missed .tools button{flex:1 1 40%}
 dialog::backdrop{background:rgba(0,0,0,.7)}.modes{display:grid;gap:10px}.modes button{min-width:min(280px,70vw);padding:12px 20px}.modes small{display:block;font:500 14px Archivo,sans-serif;opacity:.8}
 .game{border-bottom:1px solid var(--line)}.game summary{display:flex;gap:10px;align-items:center;min-height:48px;cursor:pointer;list-style:none;font-weight:700}.game summary::-webkit-details-marker{display:none}.game summary::before{content:'▸';color:var(--mute)}.game[open] summary::before{content:'▾'}.game summary span{flex:1}.game summary small{color:var(--mute);font-weight:500}
+#crowd,#crowd canvas,#fx,#pops{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#crowd,#fx,#pops,#sb{display:none}#pops,#fx{z-index:1;overflow:hidden}#pops canvas{position:absolute;will-change:transform,opacity}
+#stage.show{background:#07090f;cursor:pointer}#stage.show #crowd,#stage.show #pops{display:block}#stage.show .cam{background:#3f7f57}#stage.show .cam video{inset:auto;left:0;top:0}#stage.show .cam canvas{pointer-events:none}
+#stage.show .sbar{opacity:0;visibility:hidden;transition:opacity .2s}#stage.show.ctl .sbar{opacity:1;visibility:visible}
+.bob{animation:bob 1.1s ease-in-out infinite alternate;will-change:transform}.b1{animation-duration:.83s;animation-delay:-.4s;animation-name:sway}.lite .bob{animation:none}
+@keyframes bob{from{transform:translate(0,.9px)}to{transform:translate(.4px,-1.5px)}}@keyframes sway{from{transform:translate(-1.3px,.3px)}to{transform:translate(1.3px,-.7px)}}
+.woah{position:absolute;inset:0;animation:rise 3.6s both}.woah .flip{animation:flip .44s steps(1) infinite}.woah .cap{animation:cap 3.3s .25s both}
+@keyframes rise{0%{opacity:0;transform:translateY(5px)}6%{opacity:1;transform:translateY(-3px)}10%,92%{opacity:1;transform:none}100%{opacity:0;transform:translateY(4px)}}@keyframes flip{0%{opacity:0}50%{opacity:1}}
+@keyframes cap{0%{transform:scale(0) rotate(-14deg)}8%{transform:scale(1.18) rotate(5deg)}13%{transform:scale(1) rotate(-4deg)}30%{transform:scale(1.05) rotate(-2deg)}50%{transform:scale(.99) rotate(-5deg)}70%{transform:scale(1.05) rotate(-3deg)}92%{transform:scale(1) rotate(-4deg)}100%{transform:scale(0) rotate(6deg)}}
+#stage.show #sb{display:flex;position:absolute;z-index:1;left:50%;top:max(calc(var(--fu)*1.5),env(safe-area-inset-top));transform:translateX(-50%);height:calc(var(--fu)*20);border-radius:calc(var(--fu)*5);overflow:hidden;background:#07090d;box-shadow:0 0 0 calc(var(--fu)*1.5) #e9edf3,0 2px 10px #000;font:calc(var(--fu)*10.5)/1 Anton,Impact,sans-serif;color:#fff;pointer-events:none}
+#sb span,#sb b{display:flex;align-items:center;justify-content:center}#sb span{width:calc(var(--fu)*56);letter-spacing:.03em}#sb b{width:calc(var(--fu)*28);font-weight:400;font-size:calc(var(--fu)*17);color:#ffd23a}#sb .tb{background:#2348d6}#sb .tr{background:#d61f1f}
+/* between goal and whistle the countdown sits on the field, so the crowd can be seen celebrating around it */
+.showing #cd{left:var(--fx);top:var(--fy);right:auto;bottom:auto;width:var(--fw);height:var(--fh);background:rgba(5,6,8,.74);padding:calc(var(--fu)*8)}.showing #cdWho{font-size:calc(var(--fu)*42)}.showing #cdNum{font-size:calc(var(--fu)*124)}.showing #cd .tools{margin:calc(var(--fu)*8) 0 0}
 @media(max-width:600px){th,td{padding:7px 4px;font-size:14px}.side{padding:10px}.mid{min-width:64px}.side .row button{padding:0 10px;font-size:14px}}
 @media(prefers-reduced-motion:no-preference){#cdNum{transition:transform .2s}#cdNum.pop{transform:scale(1.15)}}
 </style>
@@ -120,13 +135,16 @@ dialog::backdrop{background:rgba(0,0,0,.7)}.modes{display:grid;gap:10px}.modes b
 </section>
 </main>
 <div id="stage" class="off">
+  <div id="crowd"></div>
   <div class="cam"><video id="vid" playsinline muted></video><canvas id="ov"></canvas><div class="msg" id="camMsg">Starting camera…</div></div>
+  <div id="pops"></div><canvas id="fx"></canvas><div id="sb"><span class="tb">BISCUITS</span><b id="sbB">0</b><b id="sbR">0</b><span class="tr">RANGERS</span></div>
   <div class="sbar top"><div id="guide"></div><button id="stClose" aria-label="Close camera view">Close</button></div>
   <div class="sbar bot"><div class="status" id="refStat">Status: <i>not set up</i></div><div class="tools" id="stBtns"></div></div>
 </div>
 <div id="cd"><div id="cdTeam"></div><div id="cdWho"></div><div id="cdNum">10</div><div class="hint" id="cdHint"></div><div class="tools"><button id="cdSkip">Skip countdown</button><button id="cdUndo">Undo goal</button></div></div>
 <dialog id="dlg"><p id="dlgTxt"></p><div class="tools"><button class="pri" id="dlgYes">Yes</button><button id="dlgNo">Cancel</button></div></dialog>
 <dialog id="mode"><h3>What kind of game?</h3><div class="modes"><button class="pri big" data-m="season">Season<small>Counts in the stats</small></button><button class="big" data-m="casual">Casual<small>No stats saved</small></button></div><div class="tools"><button id="modeNo">Cancel</button></div></dialog>
+<dialog id="missed"><h3>Missed goals</h3><p class="hint" id="msGame"></p><div id="msList"></div><div class="tools"><button class="pri" id="msSave">Save</button><button id="msNo">Nothing missed</button></div></dialog>
 <dialog id="pick"><h3 id="pickT">Who scored?</h3><div class="chips" id="pickChips"></div><div class="tools"><button id="pickNo">Cancel</button></div></dialog>
 
 <script>
@@ -198,12 +216,15 @@ function announce(team,pid,own,before,sc){
  else if(!p)items.push(['unknown',fill(pick(STEMS.unknown),o)]);
  else{items.push(playerLine(p));
   const n=S.cur.goals.filter(g=>g.pid===p.id&&!g.own).length;if(n===3)items.push(['hat',fill(pick(STEMS.hat),{name:p.say})])}
+ // the running score, every 3 goals, in the countdown before the whistle
+ if((sc.B+sc.R)%3===0)items.push(['',scoreLine(sc)]);
  playQueue(items);
 }
+const scoreLine=s=>{const hi=Math.max(s.B,s.R),lo=Math.min(s.B,s.R);return s.B===s.R?`The score is tied, ${hi} to ${lo}.`:`The score is ${hi} to ${lo}, ${s.B>s.R?TEAM.B.say:TEAM.R.say} in the lead.`};
 let cdT=null,cdGoal=null;
 function startCountdown(team,pid,own){
  clearInterval(cdT);cdGoal=S.cur.goals[S.cur.goals.length-1];
- $('#cd').classList.add('on');$('#cdTeam').textContent=(own?'Own goal · ':'Goal · ')+TEAM[team].name;$('#cdTeam').style.color=TEAM[team].c;
+ $('#cd').classList.add('on');$('#cdTeam').textContent=(own?'Own goal · ':'Goal · ')+TEAM[team].name;$('#cdTeam').style.color=team==='B'?'#7f98ff':'#ff6a6a';
  const p=pid&&byId[pid];$('#cdWho').textContent=p?`#${p.num} ${p.name}`:'Who scored?';
  let n=10;const N=$('#cdNum');N.classList.remove('go');N.textContent=n;$('#cdHint').textContent='Next ball in';
  ref.state='cd';if(ref.auto)relock();
@@ -221,10 +242,29 @@ document.querySelectorAll('[data-goal]').forEach(b=>b.onclick=()=>{const team=b.
  $('#pickChips').innerHTML=ORD.filter(x=>x.team===team).map(x=>`<button data-p="${x.id}">#${x.num} ${esc(x.name)}</button>`).join('')+'<button data-p="">Not sure</button><button data-p="own">Own goal</button>';
  d.showModal();$('#pickChips').onclick=e=>{const c=e.target.closest('button');if(!c)return;d.close();addGoal(team,c.dataset.p==='own'?null:c.dataset.p||null,c.dataset.p==='own')};$('#pickNo').onclick=()=>d.close()});
 
+// ---------- missed goals (Season only) ----------
+// Opens after a Season game, before the next New game, and from any game in the Stats tab. Goals added here carry
+// added:true, so opening the screen again shows them and they can be taken back out without touching the camera's goals.
+const owed=m=>isSeason(m)&&!m.asked&&!!(m.played||m.goals.length);
+let ms=null;
+function missedGoals(m,then){if($('#missed').open)return;const c={};m.goals.filter(g=>g.added).forEach(g=>{const k=g.pid||'?'+g.team;c[k]=(c[k]||0)+1});
+ ms={m,c,had:Object.keys(c).length>0,was:JSON.stringify(c),then};msUI();$('#missed').showModal();$('#msList').scrollTop=0}
+function msUI(){const{m,c,had,was}=ms,sum=Object.values(c).reduce((a,b)=>a+b,0),seen=m.goals.filter(g=>!g.added).length;
+ $('#msGame').textContent=`${when(m)}. The ref counted ${seen} goal${seen===1?'':'s'}. Tap a player once for each goal the ref missed.`;
+ const row=(k,t,name)=>`<div class="ms"><button class="add" data-k="${k}"><i class="dot" style="background:${TEAM[t].c}"></i><span>${name}</span>${c[k]?`<b>+${c[k]}</b>`:''}</button>${c[k]?`<button class="sub" data-less="${k}" aria-label="Take one back">−</button>`:''}</div>`;
+ $('#msList').innerHTML=['B','R'].map(t=>`<div><h4>${TEAM[t].name}</h4>`+ORD.filter(p=>p.team===t).map(p=>row(p.id,t,'#'+p.num+' '+esc(p.name))).join('')+row('?'+t,t,'Not sure who')+'</div>').join('');
+ const same=JSON.stringify(c)===was;$('#msSave').disabled=same;$('#msSave').textContent=had?'Save changes':sum?`Add ${sum} goal${sum>1?'s':''}`:'Add goals';$('#msNo').textContent=had?'Cancel':sum?'Skip':'Nothing missed'}
+$('#msList').onclick=e=>{const b=e.target.closest('button');if(!b||!ms)return;const k=b.dataset.k||b.dataset.less,n=(ms.c[k]||0)+(b.dataset.k?1:-1);if(n>0)ms.c[k]=n;else delete ms.c[k];msUI()};
+function msDone(keep){if(!ms)return;const{m,c,then}=ms;ms=null;m.asked=true;
+ if(keep){const kept=m.goals.filter(g=>!g.added),t=kept.length?kept[kept.length-1].t:m.start;
+  m.goals=kept.concat(Object.entries(c).flatMap(([k,n])=>Array.from({length:n},()=>({t,team:k[0]==='?'?k[1]:byId[k].team,pid:k[0]==='?'?null:k,own:false,added:true}))))}
+ save();render();$('#missed').close();if(then)then()}
+$('#msSave').onclick=()=>msDone(true);$('#msNo').onclick=()=>msDone(false);$('#missed').addEventListener('cancel',e=>{e.preventDefault();msDone(false)});
+
 // ---------- render ----------
-function render(){
+function render(){show.score();
  const t0=S.cur.start;$('#log').innerHTML=S.cur.goals.length?S.cur.goals.map((g,i)=>{const p=g.pid&&byId[g.pid];
-  return `<li><span class="dot" style="background:${TEAM[g.team].c}"></span><b>${i+1}.</b><span>${g.own?'Own goal':p?'#'+p.num+' '+esc(p.name):'Unassigned'} · ${esc(TEAM[g.team].name)}</span></li>`}).reverse().join(''):'<li class="hint">No goals yet.</li>';
+  return `<li><span class="dot" style="background:${TEAM[g.team].c}"></span><b>${i+1}.</b><span>${g.own?'Own goal':p?'#'+p.num+' '+esc(p.name):'Unassigned'} · ${esc(TEAM[g.team].name)}${g.added?' <small class="hint">(added after)</small>':''}</span></li>`}).reverse().join(''):'<li class="hint">No goals yet.</li>';
  if(!isSeason(S.cur))$('#log').innerHTML='<li class="hint">Casual game. Nothing here is saved to stats.</li>'+$('#log').innerHTML;
  const all=seasonGames(),G={},OG={},HT={},BEST={};
  all.forEach(m=>{const per={};m.goals.forEach(g=>{if(!g.pid)return;if(g.own)OG[g.pid]=(OG[g.pid]||0)+1;else{G[g.pid]=(G[g.pid]||0)+1;per[g.pid]=(per[g.pid]||0)+1}});
@@ -236,13 +276,13 @@ function render(){
  $('#boot').innerHTML=rows.map(r=>`<tr><td><span class="dot" style="display:inline-block;background:${TEAM[r.p.team].c}"></span> #${r.p.num} ${esc(r.p.name)}</td><td class="num"><b>${r.g}</b></td><td class="num">${(r.g/games).toFixed(1)}</td><td class="num">${r.ht}</td><td class="num">${r.best}</td><td class="num">${r.og}</td></tr>`).join('');
  gamesUI(all);
 }
-const when=m=>new Date(m.goals[0].t||m.start).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
+const when=m=>new Date(m.goals.length&&m.goals[0].t||m.start).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
 function gamesUI(all){const open=new Set([...document.querySelectorAll('#games details[open]')].map(d=>d.dataset.g));
  $('#games').innerHTML=all.length?[...all].reverse().map(m=>{const c={},o={};let un=0,ownN=0;m.goals.forEach(g=>{if(g.own){if(g.pid)o[g.pid]=(o[g.pid]||0)+1;else ownN++}else if(g.pid)c[g.pid]=(c[g.pid]||0)+1;else un++});
   const rows=ORD.filter(p=>c[p.id]||o[p.id]).map(p=>`<tr><td><span class="dot" style="display:inline-block;background:${TEAM[p.team].c}"></span> #${p.num} ${esc(p.name)}</td><td class="num"><b>${c[p.id]||0}</b></td><td class="num">${o[p.id]||0}</td></tr>`).join('');
-  const more=[un?`${un} goal${un>1?'s':''} with no scorer recorded`:'',ownN?`${ownN} own goal${ownN>1?'s':''} with no player recorded`:''].filter(Boolean).join(' · ');
-  return `<details class="game" data-g="${m.start}"${open.has(String(m.start))?' open':''}><summary><span>${esc(when(m))}${m===S.cur?' <small>(latest game)</small>':''}</span><small>${m.goals.length} goal${m.goals.length>1?'s':''}</small></summary>${rows?`<table><thead><tr><th>Player</th><th class="num">G</th><th class="num">OG</th></tr></thead><tbody>${rows}</tbody></table>`:''}${more?`<p class="hint">${more}</p>`:''}<div class="tools"><button data-del="${m.start}">Delete this game</button></div></details>`}).join(''):'<p class="hint">Season games show up here once they have a goal.</p>'}
-$('#games').onclick=e=>{const b=e.target.closest('[data-del]');if(!b)return;const id=+b.dataset.del,m=seasonGames().find(m=>m.start===id);if(!m)return;
+  const more=[un?`${un} goal${un>1?'s':''} with no scorer recorded`:'',ownN?`${ownN} own goal${ownN>1?'s':''} with no player recorded`:'',(a=>a?`${a} added after the game`:'')(m.goals.filter(g=>g.added).length)].filter(Boolean).join(' · ');
+  return `<details class="game" data-g="${m.start}"${open.has(String(m.start))?' open':''}><summary><span>${esc(when(m))}${m===S.cur?' <small>(latest game)</small>':''}</span><small>${m.goals.length} goal${m.goals.length>1?'s':''}</small></summary>${rows?`<table><thead><tr><th>Player</th><th class="num">G</th><th class="num">OG</th></tr></thead><tbody>${rows}</tbody></table>`:''}${more?`<p class="hint">${more}</p>`:''}<div class="tools"><button data-miss="${m.start}">Missed goals</button><button data-del="${m.start}">Delete this game</button></div></details>`}).join(''):'<p class="hint">Season games show up here once they have a goal.</p>'}
+$('#games').onclick=e=>{const q=e.target.closest('[data-miss]');if(q){const m=seasonGames().find(m=>m.start===+q.dataset.miss);if(m)missedGoals(m);return}const b=e.target.closest('[data-del]');if(!b)return;const id=+b.dataset.del,m=seasonGames().find(m=>m.start===id);if(!m)return;
  confirmBox(`Delete the game from ${when(m)}? Its ${m.goals.length} goal${m.goals.length>1?'s':''} will come out of the season stats. This cannot be undone.`,()=>{if(m===S.cur)S.cur=newMatch(m.mode);else S.matches=S.matches.filter(x=>x!==m);save();render()})};
 
 // ---------- your voice ----------
@@ -305,7 +345,7 @@ const saveRef=()=>{try{localStorage.setItem(KEY+'.ref',JSON.stringify({quad:ref.
 // ---- camera guard ----
 // On iPhones the robot voice can pause the video and mute the camera (WebKit bug 218815). So the app checks that new
 // pictures keep arriving, restarts the camera itself once the voice is done, and never blows a whistle on a frozen picture.
-const VERSION='Dec 23, build 5';
+const VERSION='Dec 23, build 8';
 const cam={want:false,last:0,bad:0,tries:0,busy:false,next:0,gen:0,ct:-1,told:false};window.__cam=cam;
 let camLog=[];try{camLog=JSON.parse(localStorage.getItem('foos.camlog'))||[]}catch(e){}
 function note(t){camLog.push(new Date().toLocaleTimeString('en-US')+'  '+t);camLog=camLog.slice(-60);try{localStorage.setItem('foos.camlog',JSON.stringify(camLog))}catch(e){}const el=$('#camLog');if(el)el.textContent=camLog.slice().reverse().join('\n')}
@@ -358,7 +398,7 @@ function startSetup(){stopAuto();const fresh=!ref.quad;if(fresh)ref.quad=[[.15,.
 function ui(){const g=$('#guide'),B=$('#stBtns');let h='',btn='';
  if(auto.phase){h=auto.msg}
  else if(ref.auto){h='<b>'+(isSeason(S.cur)?'Season':'Casual')+' game.</b> Watching for goals. Leave this screen open.';btn='<button data-a="undo">Undo goal</button>'}
- else if(ref.mode==='corners'){h='<b>Step 1 of 2.</b> The dots should sit on the 4 corners of the green field. Tap Auto-find, then drag any dot that is off. The goal labels should be at the right ends.';
+ else if(ref.mode==='corners'){h='<b>Step 1 of 2.</b> The dots should sit on the 4 corners of the green field. Tap Auto-find, then drag any dot that is off. The blue bar should be at the blue goal.';
   btn='<button data-a="snap">Auto-find</button><button data-a="swap">Swap ends</button><button class="pri" data-a="next">Next: the ball</button>'}
  else if(ref.mode==='ball'){h='<b>Step 2 of 2.</b> Set the ball out in the open and tap it. A green circle should stick to it.';
   btn='<button data-a="back">Back</button><button class="pri" data-a="start"'+(ref.col?'':' disabled')+'>'+(pending?'Start game':'Done')+'</button>'}
@@ -377,13 +417,16 @@ $('#stBtns').onclick=e=>{const b=e.target.closest('button');if(!b)return;const a
  else if(a==='undo')undo();
  ui()};
 // Closing during a game takes two taps, so a mount or a stray finger can't end it
-let closeAt=0;$('#stClose').onclick=()=>{if((auto.phase||ref.auto)&&performance.now()-closeAt>3000){closeAt=performance.now();$('#stClose').textContent='Tap again';setTimeout(()=>$('#stClose').textContent='Close',3000);return}closeAt=0;$('#stClose').textContent='Close';closeStage()};
+// Closing ends the game and stops the ref. If it was closed too soon, Open camera view picks the same game back up.
+let paused=null;
+let closeAt=0;$('#stClose').onclick=()=>{if((auto.phase||ref.auto)&&performance.now()-closeAt>3000){closeAt=performance.now();$('#stClose').textContent='Tap again';setTimeout(()=>$('#stClose').textContent='Close',3000);return}closeAt=0;$('#stClose').textContent='Close';const over=ref.auto&&S.cur.played;closeStage();
+ if(over){clearInterval(cdT);$('#cd').classList.remove('on');setAuto(false);stat('game closed');paused=S.cur;if(isSeason(S.cur))missedGoals(S.cur)}};
 stage.addEventListener('pointerdown',()=>{wakeSound();if(cam.want&&cam.bad&&!camOK()){cam.tries=0;camRestart()}});
-$('#openCam').onclick=async()=>{openStage();await camStart();if(!ready())startSetup();ui()};
+$('#openCam').onclick=async()=>{openStage();const ok=await camStart();if(!ready())startSetup();else if(ok&&paused&&paused===S.cur){S.cur.asked=false;save();setAuto(true);stat('watching for goals')}paused=null;ui()};
 $('#redo').onclick=async()=>{setAuto(false);startSetup();await camStart();ui()};
 // New game asks Season or Casual. That second tap is the last one needed: everything a phone only
 // allows during a tap (sound, voice, camera) is switched on by it.
-document.querySelectorAll('[data-new]').forEach(b=>b.onclick=()=>$('#mode').showModal());
+document.querySelectorAll('[data-new]').forEach(b=>b.onclick=()=>{const go=()=>$('#mode').showModal();if(owed(S.cur))missedGoals(S.cur,go);else go()});
 $('#modeNo').onclick=()=>$('#mode').close();
 document.querySelectorAll('#mode [data-m]').forEach(b=>b.onclick=async()=>{const mode=b.dataset.m;$('#mode').close();
  try{ac().resume();beep(660,.08,.1)}catch(e){}
@@ -535,7 +578,7 @@ function startIntro(){note('table and ball found, intro');clearInterval(auto.tm)
   if(!own&&!talking&&left>0&&left<3.05&&Math.ceil(left)<beeped){beeped=Math.ceil(left);beep(beeped===1?1046:880)}
   if(talking&&el()<120||!own&&left>0)return;
   if(!camOK()&&el()<INTRO+45){setMsg('<b>Restarting the camera.</b> The whistle comes next','camera paused, restarting it');return}
-  const go=()=>{note('whistle, game on');stopAuto();whistle();setAuto(true);stat('watching for goals');if(CL.play&&CL.play.length)setTimeout(()=>playQueue([['play','']]),900)};go()},100);
+  const go=()=>{note('whistle, game on');stopAuto();whistle();show.newGame();S.cur.played=true;save();setAuto(true);stat('watching for goals');if(CL.play&&CL.play.length)setTimeout(()=>playQueue([['play','']]),900)};go()},100);
 }
 
 // If the phone gets bumped or turned, line the field up again. Only a clean, steady view of the whole table counts.
@@ -572,10 +615,34 @@ function scan(){if(!vid.videoWidth)return null;if(!LUT||LUT.key!==lutKey())build
  ref.men=men;
  // the ball is the densest spot of matching pixels; stray specks elsewhere are ignored
  let bc=-1,bn=0;const ch=cnt.length/cw;for(let cy=0;cy<ch;cy++)for(let cx=0;cx<cw;cx++){let t=0;for(let a=-1;a<=1;a++)for(let q=-1;q<=1;q++){const X=cx+q,Y=cy+a;if(X>=0&&Y>=0&&X<cw&&Y<ch)t+=cnt[Y*cw+X]}if(t>bn){bn=t;bc=cy*cw+cx}}
- const need=Math.max(3,(ref.bsz||0)*.3);if(bn<need)return null;
+ const need=Math.max(3,(ref.bsz||0)*.3),sm=smear(d);if(bn<need)return sm;
  let n=0,sx=0,sy=0;const by=(bc/cw)|0,bx=bc%cw;for(let a=-1;a<=1;a++)for(let q=-1;q<=1;q++){const X=bx+q,Y=by+a;if(X>=0&&Y>=0&&X<cw&&Y<ch){const c=Y*cw+X;n+=cnt[c];sx+=csx[c];sy+=csy[c]}}
  ref.bsz=ref.bsz?ref.bsz*.95+n*.05:n;
  const ix=(L.x0+sx/n+.5)/L.W,iy=(L.y0+sy/n+.5)/L.H,[u,v]=hap(L.toUV,ix,iy);return{x:u,y:v,ix,iy,n}}
+// A hard shot is a faint streak, not a ball: its color is spread along the whole distance it covered in one picture.
+// So compare each picture with the recent look of the table and find where the ball's color was mixed in. However long
+// the streak is, all of it together adds up to about one ball, and that is how it is told from hands, rods and glare.
+function smear(d){const L=LUT,n=L.idx.length,c=ref.col,CS=6,cw=Math.ceil(L.bw/CS),ch=Math.ceil(L.bh/CS);let bg=L.bg;
+ if(!bg){bg=L.bg=new Float32Array(n*3);for(let j=0;j<n;j++){const i=L.idx[j]*4;bg[j*3]=d[i];bg[j*3+1]=d[i+1];bg[j*3+2]=d[i+2]}L.sm=new Float32Array(cw*ch*3);const m=L.toUV,p=hap(m,L.x0/L.W,L.y0/L.H),q=hap(m,(L.x0+L.bw)/L.W,(L.y0+L.bh)/L.H);
+  L.ball=Math.max(6,Math.PI/4*(.032*Math.max(L.bw,L.bh)/Math.max(1,Math.abs(p[0]-q[0]),Math.abs(p[1]-q[1])))**2);return null}
+ const S=L.sm;S.fill(0);
+ for(let j=0;j<n;j++){const p=L.idx[j],i=p*4,k=j*3,r=bg[k],g=bg[k+1],b=bg[k+2],dr=d[i]-r,dg=d[i+1]-g,db=d[i+2]-b;bg[k]+=dr*.06;bg[k+1]+=dg*.06;bg[k+2]+=db*.06;
+  const wr=c[0]-r,wg=c[1]-g,wb=c[2]-b,ww=wr*wr+wg*wg+wb*wb;if(ww<2500)continue;const a=(dr*wr+dg*wg+db*wb)/ww;if(a<.09||a>1.5)continue;
+  const er=dr-a*wr,eg=dg-a*wg,eb=db-a*wb,e2=er*er+eg*eg+eb*eb;if(e2>90+.12*a*a*ww)continue;
+  const x=p%L.bw,y=(p/L.bw)|0,q=(((y/CS)|0)*cw+((x/CS)|0))*3;S[q]+=a;S[q+1]+=a*x;S[q+2]+=a*y}
+ let best=null;const used=new Uint8Array(cw*ch),st=[];
+ for(let q0=0;q0<used.length;q0++){if(used[q0]||S[q0*3]<.9)continue;let m=0,X=0,Y=0,cells=0,x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;st.push(q0);used[q0]=1;
+  while(st.length){const q=st.pop(),cx=q%cw,cy=(q/cw)|0;m+=S[q*3];X+=S[q*3+1];Y+=S[q*3+2];cells++;x0=Math.min(x0,cx);x1=Math.max(x1,cx);y0=Math.min(y0,cy);y1=Math.max(y1,cy);
+   for(let b=-1;b<=1;b++)for(let a=-1;a<=1;a++){const u=cx+a,v=cy+b;if(u<0||v<0||u>=cw||v>=ch)continue;const t=v*cw+u;if(!used[t]&&S[t*3]>=.9){used[t]=1;st.push(t)}}}
+  if(m<L.ball*.3||m>L.ball*2)continue;if(!best||m>best.m)best={m,X:X/m,Y:Y/m}}
+ if(!best)return null;const ix=(L.x0+best.X+.5)/L.W,iy=(L.y0+best.Y+.5)/L.H,[u,v]=hap(L.toUV,ix,iy);return{x:u,y:v,ix,iy,n:0,smear:true}}
+// Where was the ball going when it was last seen? Returns the end it was about to reach inside the goal mouth, or -1.
+// Only fast balls count: a slower one is always seen all the way in.
+const FAST=1.1,REACH=.3,MOUTH=[.24,.76];
+function headedIn(H){const n=H.length;if(n<2)return -1;const l=H[n-1];let best=-1;
+ for(const back of [1,2,3]){const p=H[n-1-back];if(!p||l.t-p.t>130)break;const dt=(l.t-p.t)/1000;if(dt<=0)continue;const vx=(l.x-p.x)/dt,vy=(l.y-p.y)/dt;if(Math.abs(vx)<FAST)continue;
+  const end=vx<0?0:1,s=(end-l.x)/vx;if(s<0||s>REACH)continue;let y=l.y+vy*s;if(y<0)y=-y;if(y>1)y=2-y;if(y>MOUTH[0]&&y<MOUTH[1]){best=end;break}return -1}
+ return best}
 function hsv3(r,g,b){const mx=Math.max(r,g,b),mn=Math.min(r,g,b),c=mx-mn;let h=0;if(c){h=mx===r?((g-b)/c)%6:mx===g?(b-r)/c+2:(r-g)/c+4;h*=60;if(h<0)h+=360}return[h,mx?c/mx:0,mx/255]}
 
 // ---- touch: drag corner dots (step 1) or tap the ball (step 2) ----
@@ -642,35 +709,256 @@ function tableShape(){const q=ref.quad,W=vid.videoWidth,H=vid.videoHeight,d=(a,b
 function scorerFromHistory(team){const hits=findHits(ref.hist,tableShape()).filter(h=>h.team===team);if(!hits.length)return null;
  const h=hits[hits.length-1],m=P.find(p=>p.rod===h.k&&p.idx===h.idx);return m?m.id:null}
 
+// ---------- stadium view (what the TV shows during a game) ----------
+// The live camera picture of the field is straightened into a clean rectangle and a stadium is drawn around it.
+// The referee reads the camera directly, never this screen, so nothing drawn here can fool it.
+// Ball tracking comes first. While the ball is live nothing here is drawn frame by frame: the crowd, the WOOOOAH and the
+// popcorn are painted once and moved by the graphics chip. The heavy drawing (goal celebration, streaker) uses the fx layer,
+// and only runs while play is stopped.
+const WOAH=[35,75],POPCORN=[105,135],STREAK_ODDS=1/50,STREAK_AT=[20,180],STREAK_LEN=60; // seconds of play
+const show=(()=>{
+ const box=$('#crowd'),fx=$('#fx'),pops=$('#pops'),sb=$('#sb'),frame=$('.cam'),rnd=(a,b)=>a+Math.random()*(b-a),cl=(v,a,b)=>Math.max(a,Math.min(b,v)),ease=t=>t*t*(3-2*t);
+ const MU=.08,MV=.018; // how much of the table past the green is kept: the end walls with the goals, and the wood sides
+ let on=false,key='',G=null,c=null,D=1,lastFx=0,last=0,vkey='',ev=[],streak=null,clock=0,nextW=rnd(12,25),nextP=rnd(...POPCORN),streakAt=0,dirty=false,brk=false,woah=null,prepAt=0;
+ // ---- the fans: every look is drawn once per pose, then stamped ----
+ const SK=['#f6cfae','#e0a77c','#b97a4e','#7b4a2c'],HR=['#2a1c14','#5b3a1e','#d9b45a','#151515','#a5522a','#8d8d8d'];
+ const SH=[['#e02424','#c51616','#f04a3c','#a80f0f','#e02424','#ffffff'],['#2a55ee','#1c3fc4','#4b78ff','#14309a','#2a55ee','#ffffff'],['#f2f2f2','#f5b82e','#3b3f4a','#4fae62','#8a5fc9','#e07b39']];
+ const LOOKS=[];SH.forEach((set,team)=>set.forEach((sh,i)=>{for(let j=0;j<2;j++){const n=LOOKS.length;LOOKS.push({team,sh,trim:team===0?'#ffffff':team===1?'#ffffff':'#222',skin:SK[(n*3+j)%4],hair:HR[(n*5+j)%6],cap:(n%3===0)?(team===0?'#b01010':team===1?'#1a3bb8':'#333'):''})}}));
+ let SP2=[],cell=0;
+ function limb(g,x0,y0,x1,y1,w,col,line){g.lineCap='round';if(line){g.strokeStyle=line;g.lineWidth=w+line_w*2;g.beginPath();g.moveTo(x0,y0);g.lineTo(x1,y1);g.stroke()}g.strokeStyle=col;g.lineWidth=w;g.beginPath();g.moveTo(x0,y0);g.lineTo(x1,y1);g.stroke()}
+ const line_w=.7,dot=(g,x,y,rx,ry,f,s,w=1)=>{g.beginPath();g.ellipse(x,y,rx,ry,0,0,7);g.fillStyle=f;g.fill();if(s){g.strokeStyle=s;g.lineWidth=w;g.stroke()}};
+ function sprites(U){cell=Math.ceil(26*U*D);SP2=LOOKS.map(L=>[0,1,2,3].map(p=>{const k=document.createElement('canvas');k.width=k.height=cell;const g=k.getContext('2d');g.translate(cell/2,cell/2);g.scale(U*D,U*D);
+   const INK='rgba(15,12,20,.75)';
+   if(p===0){ // sitting, seen from above
+    dot(g,0,1.4,4,2.7,L.sh,INK,.6);dot(g,0,-.4,2.3,2.4,L.skin,INK,.6);g.fillStyle=L.cap||L.hair;g.beginPath();g.arc(0,-.7,2.3,Math.PI*.98,Math.PI*2.02);g.fill()}
+   else{ // on their feet, arms up, looking up at the camera
+    const a=p===1?[-5.4,-7.4,5.4,-7.4]:p===2?[-6.6,-4.6,4,-8.4]:[-4,-8.4,6.6,-4.6];
+    dot(g,.8,5.6,5,2.4,'rgba(0,0,0,.35)');
+    [[-3.4,1.6,a[0],a[1]],[3.4,1.6,a[2],a[3]]].forEach(q=>{limb(g,...q,2.1,L.sh,INK);dot(g,q[2],q[3],1.5,1.5,L.skin,INK,.6)});
+    g.beginPath();g.roundRect(-4,.6,8,6,2.4);g.fillStyle=L.sh;g.fill();g.strokeStyle=INK;g.lineWidth=.8;g.stroke();g.fillStyle=L.trim;g.globalAlpha=.8;g.fillRect(-3.4,3.4,6.8,1);g.globalAlpha=1;
+    dot(g,0,-2,3.5,3.7,L.skin,INK,.8);g.fillStyle=L.cap||L.hair;g.beginPath();g.arc(0,-2.6,3.5,Math.PI,Math.PI*2);g.fill();
+    dot(g,-1.3,-1.9,.55,.7,'#111');dot(g,1.3,-1.9,.55,.7,'#111');dot(g,0,.2,1.15,p===1?1.4:1,'#7a1420')}
+   return k}))}
+
+ const stamp=(g,f,p,x,y,s=1,r=0)=>{const w=cell/D*s;if(r){g.save();g.translate(x,y);g.rotate(r);g.drawImage(SP2[f.look][p],-w/2,-w/2,w,w);g.restore()}else g.drawImage(SP2[f.look][p],x-w/2,y-w/2,w,w)};
+
+ // ---- the building ----
+ function layer(cls,W,H,live){const k=document.createElement('canvas');k.width=W*D;k.height=H*D;k.className=cls;box.appendChild(k);const g=k.getContext('2d');g.scale(D,D);return g}
+ function build(){const W=innerWidth,H=innerHeight;D=Math.min(2,Math.max(1,devicePixelRatio||1));if(Math.max(W,H)*D>2000)D=2000/Math.max(W,H);
+  box.textContent=pops.textContent='';woah=null;const wide=W>=H,L=wide?W:H,S0=wide?H:W,U=Math.min(S0/390,L/640);
+  // field picture
+  const shp=cl(1/tableShape(),1.45,1.9),asp=shp*(1+2*MU)/(1+2*MV);let sh=S0*.9,ln=sh*asp;if(ln>L*.86){ln=L*.86;sh=ln/asp}
+  const R=wide?{x:(W-ln)/2,y:(H-sh)/2,w:ln,h:sh}:{x:(W-sh)/2,y:(H-ln)/2,w:sh,h:ln};
+  fx.width=W*D;fx.height=H*D;c=fx.getContext('2d');c.scale(D,D);
+  sprites(U);const b=layer('base',W,H),AP=4*U,X0=R.x-AP,Y0=R.y-AP,IW=R.w+2*AP,IH=R.h+2*AP;
+  // which way round: turn the picture so the long side of the table runs along the long side of the screen
+  const rr=(g,o,r)=>{g.beginPath();g.roundRect(X0-o,Y0-o,IW+2*o,IH+2*o,r)};
+  b.fillStyle='#20242d';b.fillRect(0,0,W,H);
+  const RH=9.6*U,SW=8.6*U,CR=16*U,WALK=6,off=i=>8*U+RH*(i+.5)+(i>=WALK?9*U:0),rows=Math.ceil(Math.hypot(W,H)/RH/2);
+  // concrete steps, lower tier then walkway then upper tier
+  for(let i=rows;i>=0;i--){const o=off(i)+RH/2;rr(b,o,CR+o);b.fillStyle=i>=WALK?(i%2?'#4a505d':'#434955'):(i%2?'#5b6270':'#535a67');b.fill()}
+  {const o=off(WALK-1)+RH/2;b.lineWidth=9*U;b.strokeStyle='#2b2f39';rr(b,o+4.5*U,CR+o);b.stroke();b.lineWidth=1.2*U;b.strokeStyle='#9aa3b2';rr(b,o+8.6*U,CR+o);b.stroke()}
+  // seats, one row at a time around the bowl
+  const seats=[],secs={},NL=3,NE=2,add=(x,y,nx,ny,id,fr)=>{if(fr<.0)return;if(x<-SW||y<-SW||x>W+SW||y>H+SW)return;seats.push({x,y,nx,ny,id})};
+  const aisle=5.5*U,ix0=X0+CR,ix1=X0+IW-CR,iy0=Y0+CR,iy1=Y0+IH-CR,nT=wide?NL:NE,nS=wide?NE:NL;
+  for(let i=0;i<rows;i++){const o=off(i),r=CR+o;
+   const run=(a,bb,n,put)=>{const w=(bb-a)/n;for(let k=0;k<n;k++){const u0=a+k*w+aisle/2,u1=a+(k+1)*w-aisle/2,m=Math.floor((u1-u0)/SW);for(let j=0;j<m;j++)put(u0+(u1-u0)*(j+.5)/m,k)}};
+   run(ix0,ix1,nT,(x,k)=>{add(x,Y0-o,0,-1,'T'+k);add(x,Y0+IH+o,0,1,'B'+k)});
+   run(iy0,iy1,nS,(y,k)=>{add(X0-o,y,-1,0,'L'+k);add(X0+IW+o,y,1,0,'R'+k)});
+   [[ix0,iy0,Math.PI,'TL'],[ix1,iy0,-Math.PI/2,'TR'],[ix1,iy1,0,'BR'],[ix0,iy1,Math.PI/2,'BL']].forEach(([cx,cy,a0,id])=>{const g=aisle/2/r,len=(Math.PI/2-2*g)*r,m=Math.floor(len/SW);for(let j=0;j<m;j++){const a=a0+g+(Math.PI/2-2*g)*(j+.5)/m;add(cx+Math.cos(a)*r,cy+Math.sin(a)*r,Math.cos(a),Math.sin(a),id)}})}
+  // aisle steps
+  b.fillStyle='rgba(255,226,120,.5)';for(let i=0;i<rows;i++){const o=off(i),st=(x,y,rot)=>{b.save();b.translate(x,y);b.rotate(rot);b.fillRect(-1.7*U,-.7*U,3.4*U,1.4*U);b.restore()};
+   for(let k=0;k<=nT;k++){const x=ix0+(ix1-ix0)*k/nT;st(x,Y0-o,0);st(x,Y0+IH+o,0)}for(let k=0;k<=nS;k++){const y=iy0+(iy1-iy0)*k/nS;st(X0-o,y,Math.PI/2);st(X0+IW+o,y,Math.PI/2)}}
+  // who sits where: each team's fans fill their own goal end and thin out toward the other
+  const fl=flip(wide),blueAt=fl?1:0;
+  seats.forEach(s=>{const a=wide?cl((s.x-X0)/IW,-.1,1.1):cl((s.y-Y0)/IH,-.1,1.1),toRed=blueAt?1-a:a;(secs[s.id]=secs[s.id]||{id:s.id,seats:[],a:0}).seats.push(s);s.toRed=toRed});
+  Object.values(secs).forEach(S=>{const m=S.seats.reduce((t,s)=>t+s.toRed,0)/S.seats.length,red=m>.62?.86:m<.38?.07:.44,blue=m>.62?.05:m<.38?.86:.44;let r=0,vis=0,sx=0,sy=0;
+   S.seats.forEach(s=>{const q=Math.random();s.team=q<red?0:q<red+blue?1:2;const o=LOOKS.map((l,i)=>i).filter(i=>LOOKS[i].team===s.team);s.look=pick(o);s.empty=Math.random()<.025;if(s.team===0)r++;if(s.x>8*U&&s.y>8*U&&s.x<W-8*U&&s.y<H-8*U){vis++;sx+=s.x;sy+=s.y}});
+   S.red=r/S.seats.length;S.vis=vis;S.cx=sx/vis;S.cy=sy/vis});
+  const vs=Object.values(secs).filter(S=>S.vis>=8);
+  // half the fans are part of the background, the rest sit on two light layers that sway
+  const bob=[0,1].map(i=>layer('bob b'+i,W,H));
+  b.fillStyle='rgba(0,0,0,.28)';seats.forEach(s=>{b.beginPath();b.roundRect(s.x-3.6*U,s.y-3.4*U,7.2*U,7*U,1.5*U);b.fill()});
+  // grass around the table and the ad boards
+  rr(b,7*U,CR+7*U);b.fillStyle='#11141a';b.fill();rr(b,0,CR);b.fillStyle='#2f7d45';b.fill();b.save();b.clip();b.fillStyle='rgba(255,255,255,.07)';for(let i=0,s=IW/16;i<16;i+=2)b.fillRect(X0+i*s,Y0,s,IH);b.restore();
+  const ads=[['FOOS LEAGUE','#ffd23a','#11141a'],['THE BLUEBERRY BISCUITS','#2348d6','#fff'],['FOOS LEAGUE','#f3f5f8','#11141a'],['RED RANGERS','#d61f1f','#fff']],strip=(x,y,len,rot,k0)=>{b.save();b.translate(x,y);b.rotate(rot);const n=Math.max(2,Math.round(len/(105*U))),w=len/n;b.font=6.2*U+'px Anton,Impact,sans-serif';b.textAlign='center';b.textBaseline='middle';for(let i=0;i<n;i++){const[t,bg,ink]=ads[(i+k0)%4];b.fillStyle=bg;b.fillRect(-len/2+i*w,-3.6*U,w-.8*U,7.2*U);b.fillStyle=ink;b.fillText(t,-len/2+(i+.5)*w,.4*U,w*.94)}b.restore()};
+  strip(X0+IW/2,Y0-3.4*U,IW-2*CR,0,0);strip(X0+IW/2,Y0+IH+3.4*U,IW-2*CR,0,2);strip(X0-3.4*U,Y0+IH/2,IH-2*CR,-Math.PI/2,1);strip(X0+IW+3.4*U,Y0+IH/2,IH-2*CR,Math.PI/2,3);
+  b.strokeStyle='rgba(255,255,255,.9)';b.lineWidth=1.4*U;b.strokeRect(R.x-1.8*U,R.y-1.8*U,R.w+3.6*U,R.h+3.6*U);
+  const bare=document.createElement('canvas');bare.width=b.canvas.width;bare.height=b.canvas.height;bare.getContext('2d').drawImage(b.canvas,0,0);
+  seats.forEach(s=>{if(s.empty)return;const x=s.x+rnd(-.5,.5)*U,y=s.y+rnd(-.5,.5)*U,n=Math.random(),g=n<.5?b:bob[n<.75?0:1];if(n>.5&&n<.55)stamp(g,s,1+Math.floor(rnd(0,3)),x,y,.8);else stamp(g,s,0,x,y,1.05,Math.atan2(-s.ny,-s.nx)+Math.PI/2)});
+  // night light, painted into each layer: dark far rows, bright near the field, four floodlights
+  [b,...bob].forEach((s,n)=>{s.globalCompositeOperation=n?'source-atop':'source-over';const q=s.createRadialGradient(W/2,H/2,Math.min(W,H)*.5,W/2,H/2,Math.hypot(W,H)*.54);q.addColorStop(0,'rgba(4,6,16,0)');q.addColorStop(1,'rgba(4,6,16,.5)');s.fillStyle=q;s.fillRect(0,0,W,H);
+   [[0,0],[W,0],[W,H],[0,H]].forEach(([x,y])=>{const q=s.createRadialGradient(x,y,0,x,y,95*U);q.addColorStop(0,'rgba(255,250,225,.7)');q.addColorStop(.12,'rgba(255,248,215,.28)');q.addColorStop(1,'rgba(255,248,215,0)');s.fillStyle=q;s.fillRect(0,0,W,H)})});
+  frame.style.left=R.x+'px';frame.style.top=R.y+'px';frame.style.width=R.w+'px';frame.style.height=R.h+'px';
+  G={W,H,U,R,wide,secs:vs,bare,X0,Y0,IW,IH,fl};vkey='';prepAt=1;
+  const v=document.body.style;[['x',R.x],['y',R.y],['w',R.w],['h',R.h],['u',U]].forEach(([k,n])=>v.setProperty('--f'+k,n+'px'));sb.style.flexDirection=fl?'row-reverse':'row';score()}
+ // does the red goal belong on the left (or top)? Follow the picture when it already lies the right way.
+ function flip(wide){const{toImg}=maps(),a=hap(toImg,0,.5),z=hap(toImg,1,.5),dx=(z[0]-a[0])*vid.videoWidth,dy=(z[1]-a[1])*vid.videoHeight;return wide?(Math.abs(dx)>Math.abs(dy)?dx<0:false):(Math.abs(dy)>Math.abs(dx)?dy<0:false)}
+ // table spot -> place inside the field picture
+ function spot(u,v){const a=(u+MU)/(1+2*MU),e=(v+MV)/(1+2*MV),R=G.R,f=G.fl;return G.wide?(f?[(1-a)*R.w,(1-e)*R.h]:[a*R.w,e*R.h]):(f?[e*R.w,(1-a)*R.h]:[(1-e)*R.w,a*R.h])}
+ function warp(){const w=vid.videoWidth,h=vid.videoHeight,uv=cornerUV(),m=homog(ref.quad.map(([x,y])=>[x*w,y*h]),uv.map(([u,v])=>spot(u,v)));
+  vid.style.width=w+'px';vid.style.height=h+'px';vid.style.transformOrigin='0 0';vid.style.transform='matrix3d('+[m[0],m[3],0,m[6],m[1],m[4],0,m[7],0,0,1,0,m[2],m[5],0,m[8]].map(v=>+v.toFixed(9)).join(',')+')'}
+
+ // ---- pieces painted once ----
+ const sheet=(w,h)=>{const k=document.createElement('canvas');k.width=Math.ceil(w*D);k.height=Math.ceil(h*D);k.style.width=w+'px';k.style.height=h+'px';const g=k.getContext('2d');g.scale(D,D);return g};
+ const place=(k,x,y)=>{k.style.left=x+'px';k.style.top=y+'px';return k};
+ // the part of a section that is on screen, and its empty seats
+ function patch(S){const{U,W,H}=G,q=S.seats.filter(s=>s.x>-9*U&&s.x<W+9*U&&s.y>-9*U&&s.y<H+9*U),X=q.map(s=>s.x),Y=q.map(s=>s.y),x=Math.max(0,Math.min(...X)-12*U),y=Math.max(0,Math.min(...Y)-16*U),w=Math.min(W,Math.max(...X)+12*U)-x,h=Math.min(H,Math.max(...Y)+12*U)-y,g=sheet(w,h);
+  g.translate(-x,-y);g.save();g.beginPath();q.forEach(s=>g.rect(s.x-5.4*U,s.y-5.6*U,10.8*U,11.2*U));g.clip();g.drawImage(G.bare,0,0,W,H);g.restore();return{g,x,y,w,h,fans:q.filter(s=>!s.empty).sort((a,b)=>a.y-b.y)}}
+ function burst(text){const{U:Z,W,R}=G,bw=G.wide?Math.min(66*Z,(W-R.x-R.w)*.46+15*Z):66*Z,U=bw/66,bh=27*U,w=bw*2.5,h=bh*2.7,c=sheet(w,h),seed=Array.from({length:30},()=>rnd(.9,1.12)),star=(a,b)=>{c.beginPath();for(let i=0;i<30;i++){const an=i/30*Math.PI*2,r=(i%2?a:b)*seed[i];c.lineTo(Math.cos(an)*bw*r,Math.sin(an)*bh*r)}c.closePath()};
+  c.translate(w/2,h/2);star(.8,1.06);c.save();c.translate(3*U,3.5*U);c.fillStyle='rgba(0,0,0,.45)';c.fill();c.restore();c.fillStyle='#fff';c.fill();c.strokeStyle='#111';c.lineWidth=3*U;c.stroke();star(.68,.88);c.fillStyle='#ffd23a';c.fill();
+  c.font=25*U+'px Anton,Impact,sans-serif';c.textAlign='center';c.textBaseline='middle';c.lineJoin='round';c.lineWidth=6*U;c.strokeStyle='#111';c.strokeText(text,0,U,bw*1.5);c.fillStyle='#e02424';c.fillText(text,0,U,bw*1.5);c.canvas.className='cap';return{k:c.canvas,w,h,bw,bh}}
+ const later=(el,ms)=>setTimeout(()=>el.remove(),ms);
+
+ // ---- WOOOOAH: two pictures of the section on its feet that flip back and forth, made ahead of time ----
+ function prepWoah(S){const{U,W,H,R}=G,all=G.secs.filter(S=>S.red>.5),big=all.filter(S=>S.vis>=70);S=S||pick(big.length?big:all);if(!S)return;
+  const el=document.createElement('div');el.className='woah';let a;[0,1].forEach(n=>{a=patch(S);a.fans.forEach((f,i)=>stamp(a.g,f,n?2+i%2:1+(i%3),f.x,f.y-(2+((i*7+n*3)%6)*.75)*U,1.05));const k=place(a.g.canvas,a.x,a.y);if(n)k.className='flip';el.append(k)});
+  const b=burst('WOOOOAH'),x=cl(a.x+a.w/2,b.bw*1.1,W-b.bw*1.1),low=a.y+a.h/2<H/2,y=cl(a.h<b.bh*2.6?a.y+a.h/2:low?a.y+b.bh*1.2:a.y+a.h-b.bh*1.2,b.bh*1.08,H-b.bh*1.08);el.append(place(b.k,x-b.w/2,y-b.h/2));woah=el}
+ function playWoah(){if(!woah)return;const el=woah;woah=null;pops.append(el);later(el,3700)}
+
+ // ---- popcorn: the whole throw is handed to the graphics chip in one go ----
+ function popcorn(){const{U,W,H,R}=G,far=(s,m,e)=>(s.x<R.x-m||s.x>R.x+R.w+m||s.y<R.y-m||s.y>R.y+R.h+m)&&s.x>e&&s.x<W-e&&s.y>e&&s.y<H-e;
+  const gap=G.wide?R.x:R.y,m=Math.min(46*U,gap*.38),e=Math.min(24*U,gap*.28),size=cl(gap/(105*U),.78,1);
+  const spots=G.secs.map(S=>S.seats.filter(s=>!s.empty&&far(s,m,e))).filter(q=>q.length>3);if(!spots.length)return;
+  const from=pick(pick(spots)),L=rnd(75,110)*U,along=G.wide,dx=along?0:(from.x<W/2?L:-L),dy=along?(from.y<H/2?L:-L):0,T=1700,LIFT=14*U,turn=Math.PI*2*(from.x<W/2?1:-1),at=k=>({x:from.x+dx*k,y:from.y+dy*k-LIFT*Math.sin(Math.PI*k),s:.47+.53*Math.sin(Math.PI*k),r:turn*k});
+  const el=document.createElement('div');pops.append(el);later(el,4500);
+  const f=sheet(34*U,34*U);f.translate(17*U,17*U);stamp(f,from,2,0,0,1.25);el.append(place(f.canvas,from.x-17*U,from.y-20*U));f.canvas.animate([{opacity:0},{opacity:1,offset:.05},{opacity:1,offset:.92},{opacity:0}],{duration:4300,fill:'both'});
+  const corn=(c,x,y,r)=>{c.save();c.translate(x,y);c.rotate(rnd(0,6));[[-.6,0],[.55,-.25],[0,.55],[.05,-.6]].forEach(([a,b],i)=>dot(c,a*r,b*r,r*.72,r*.72,i%2?'#fffbe8':'#ffeeb0','rgba(120,80,10,.55)',.5*U));c.restore()};
+  for(let i=0;i<7;i++){const k=.12+i*.12,q=at(k),z=52*U,c=sheet(z,z);for(let n=0;n<11;n++){const a=rnd(0,7),d=Math.sqrt(Math.random())*22*U;corn(c,z/2+Math.cos(a)*d,z/2+Math.sin(a)*d,rnd(1.7,2.7)*U)}
+   const ex=rnd(-8,8)*U,ey=rnd(-8,8)*U;el.append(place(c.canvas,q.x-z/2,q.y-z/2));c.canvas.animate([{opacity:0,transform:'scale(.2) rotate(0deg)'},{opacity:1,transform:'scale(.45) rotate(30deg)',offset:.04},{opacity:1,transform:`translate(${ex}px,${ey}px) scale(1.05) rotate(110deg)`,offset:.28,easing:'linear'},{opacity:1,transform:`translate(${ex}px,${ey+2*U}px) scale(.95) rotate(114deg)`,offset:.8},{opacity:0,transform:`translate(${ex}px,${ey+2*U}px) scale(.95) rotate(114deg)`}],{duration:4000-k*T,delay:350+k*T,fill:'both',easing:'ease-out'})}
+  const z=66*U,c=sheet(z,z);c.translate(z/2,z/2);c.scale(U*2.05*size,U*2.05*size);const tp=9,bt=6.6,h=10;
+  [-6,-2,2,6].forEach((x,i)=>dot(c,x,-h-1.5-(i%2)*1.6,3,3,i%2?'#fff6d0':'#ffe89a','rgba(120,80,10,.7)',.6));
+  const cup=()=>{c.beginPath();c.moveTo(-tp,-h);c.lineTo(tp,-h);c.lineTo(bt,h);c.lineTo(-bt,h);c.closePath()};cup();c.fillStyle='#fff';c.fill();c.save();c.clip();c.fillStyle='#e02424';for(let i=0;i<4;i++){const f0=-1+i*.571,f1=f0+.286;c.beginPath();c.moveTo(tp*f0,-h);c.lineTo(tp*f1,-h);c.lineTo(bt*f1,h);c.lineTo(bt*f0,h);c.fill()}c.restore();cup();c.strokeStyle='#1a1010';c.lineWidth=1.2;c.stroke();
+  c.beginPath();c.ellipse(0,.5,5.6,3.3,0,0,7);c.fillStyle='#ffd23a';c.fill();c.lineWidth=.6;c.stroke();c.fillStyle='#b01010';c.font='3.6px Anton,Impact,sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('POPCORN',0,.7,9.2);
+  el.append(place(c.canvas,-z/2,-z/2));const K=[];for(let i=0;i<=16;i++){const q=at(i/16);K.push({transform:`translate(${q.x}px,${q.y}px) rotate(${q.r}rad) scale(${q.s})`,opacity:1})}c.canvas.animate(K,{duration:T,delay:350,fill:'both'});c.canvas.animate([{opacity:1},{opacity:0}],{duration:400,delay:3700,fill:'forwards'})}
+
+ // ---- only while play is stopped: sections on their feet, fan by fan ----
+ function rise(S,len=3,wait=0){const U=G.U,p=patch(S),F=p.fans.map(s=>({...s,d:rnd(0,.35)+.25*Math.hypot(s.x-S.cx,s.y-S.cy)/(90*U),h:rnd(5,8),p:rnd(0,6)}));
+  ev.push({kind:'rise',t:-wait,len,draw(t){if(t<0)return;c.globalAlpha=cl(Math.min(t/.15,(len-t)/.25),0,1);c.drawImage(p.g.canvas,p.x,p.y,p.w,p.h);
+   F.forEach(f=>{const k=cl((t-f.d)/.22,0,1)*cl((len-.1-t-f.d*.4)/.25,0,1),j=k?Math.abs(Math.sin((t+f.p)*f.h))*3.2*U*k:0;if(k<.35)stamp(c,f,0,f.x,f.y,1.05);else stamp(c,f,1+(Math.floor(t*5+f.p)%3),f.x,f.y-2*U-j,.75+.3*k)});c.globalAlpha=1}})}
+ // Goal: the scoring team's fans go wild under confetti and camera flashes. All of it is over before the whistle.
+ const PARTY=7.2;
+ function celebrate(team){const{U,W,H,R}=G,t0=team==='R'?0:1,mine=G.secs.filter(S=>S.seats.filter(s=>s.team===t0).length>S.seats.length*.5);
+  mine.forEach((S,i)=>rise(S,PARTY-.3-i*.09,i*.09));
+  const cols=team==='R'?['#ff3b3b','#d61f1f','#ffffff','#ffd23a']:['#3f6bff','#2348d6','#ffffff','#ffd23a'],K=Array.from({length:170},()=>({x:rnd(0,W),y:rnd(-H*.9,-8*U),v:rnd(70,130)*U,w:rnd(3,8),a:rnd(0,6),r:rnd(2.2,4)*U,c:pick(cols)})),far=G.secs.filter(S=>!mine.includes(S)).flatMap(S=>S.seats),spots=far.length?far:G.secs.flatMap(S=>S.seats),L=[];let pt=0;
+  ev.push({kind:'party',t:0,len:PARTY,draw(t){const dt=Math.min(.1,t-pt);pt=t;c.globalAlpha=cl((PARTY-t)/.8,0,1);K.forEach(p=>{p.y+=p.v*dt;p.a+=p.w*dt;if(p.y>H+8*U&&t<PARTY-2.5)p.y=-8*U;c.save();c.translate(p.x+Math.sin(p.a*.6)*8*U,p.y);c.rotate(p.a*.5);c.scale(1,Math.cos(p.a));c.fillStyle=p.c;c.fillRect(-p.r,-p.r*.6,p.r*2,p.r*1.2);c.restore()});
+   if(Math.random()<.5&&t<PARTY-.6){const s=pick(spots);L.push({x:s.x,y:s.y,t})}while(L.length&&t-L[0].t>.18)L.shift();L.forEach(l=>{const q=1-(t-l.t)/.18,g=c.createRadialGradient(l.x,l.y,0,l.x,l.y,16*U);g.addColorStop(0,`rgba(255,255,255,${.95*q})`);g.addColorStop(1,'rgba(255,255,255,0)');c.fillStyle=g;c.fillRect(l.x-16*U,l.y-16*U,32*U,32*U)});c.globalAlpha=1}})}
+
+ // ---- the streaker (boxers stay on) and security ----
+ const INK='#15121c';
+ function body(x,y,a,s,ph,kind,pose){c.save();c.translate(x,y);c.save();c.translate(2.5*s,3.5*s);c.rotate(a);dot(c,-4*s,0,17*s,8*s,'rgba(0,0,0,.3)');c.restore();c.rotate(a);c.scale(s,s);
+  const G1=kind==='guard',sw=pose==='down'?.4:Math.sin(ph),skin=G1?SK[(ph*0+(pose==='alt'?2:1))]:'#f3c39d',leg=G1?'#23262e':skin,LN=(...q)=>limb(c,...q,INK);
+  // legs, then shorts or trousers
+  [[3.6,sw],[-3.6,-sw]].forEach(([yy,k])=>{const fx0=-17-6*k;LN(-9,yy,fx0,yy*1.15,4.4,leg);if(!G1)LN(fx0+3,yy*1.15,fx0+.5,yy*1.15,4.2,'#ffffff');dot(c,fx0-1.2,yy*1.15,3,2.3,G1?'#0c0d10':'#e8432e',INK,.8)});
+  if(G1)dot(c,-8.5,0,5,6.6,'#23262e',INK,.9);
+  else{c.beginPath();c.roundRect(-14.5,-7,10.5,14,3.5);c.fillStyle='#ffffff';c.fill();c.strokeStyle=INK;c.lineWidth=1;c.stroke();c.fillStyle='#e02454';[[-12,-3.8],[-7.6,-1.2],[-11.8,2],[-7.4,4.6]].forEach(([hx,hy])=>{c.beginPath();c.arc(hx-.4,hy-.8,1,0,7);c.arc(hx-.4,hy+.8,1,0,7);c.fill();c.beginPath();c.moveTo(hx-.1,hy-1.75);c.lineTo(hx+2,hy);c.lineTo(hx-.1,hy+1.75);c.fill()})}
+  // arms: the streaker waves, security reaches out
+  const reach=pose==='down'?1:0,ar=G1?[[15+3*sw+4*reach,8],[15-3*sw+4*reach,-8]]:[[10+4*Math.sin(ph*.7),13.5],[10-4*Math.sin(ph*.7),-13.5]];
+  ar.forEach(([hx,hy])=>{const e=G1?[7,Math.sign(hy)*10]:[2,Math.sign(hy)*12.5];LN(1.5,Math.sign(hy)*7,...e,4,G1?'#ffe100':skin);LN(...e,hx,hy,3.7,G1?'#ffe100':skin);dot(c,hx,hy,2.3,2.3,skin,INK,.8)});
+  c.beginPath();c.roundRect(-6.5,-8.2,12.5,16.4,5);c.fillStyle=G1?'#ffe100':skin;c.fill();c.strokeStyle=INK;c.lineWidth=1;c.stroke();
+  if(G1){c.fillStyle='#c9d1da';c.fillRect(-5,-7.6,1.9,15.2);c.save();c.rotate(Math.cos(a)>=-.01||1?Math.PI/2:0);if(Math.sin(a+Math.PI/2)<0)c.rotate(Math.PI);c.fillStyle='#15121c';c.font='4.3px Anton,Impact,sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('SECURITY',0,Math.sin(a+Math.PI/2)<0?.5:-.4,14.4);c.restore();dot(c,8.5,0,4.6,4.5,skin,INK,1);c.beginPath();c.arc(8,0,4.7,0,7);c.fillStyle='#15171d';c.fill();c.beginPath();c.ellipse(12,0,2.4,3.8,0,0,7);c.fill()}
+  else{c.strokeStyle='rgba(120,60,30,.5)';c.lineWidth=.7;c.beginPath();c.moveTo(-4.5,0);c.lineTo(3,0);c.stroke();dot(c,9.5,0,5.2,5.2,skin,INK,1);c.fillStyle='#e8892b';c.beginPath();c.moveTo(11,-4.9);for(let i=0;i<=8;i++){const an=-Math.PI*.42-i/8*Math.PI*1.16;c.lineTo(9+Math.cos(an)*(i%2?7.6:5.3),Math.sin(an)*(i%2?7.6:5.3))}c.closePath();c.fill();c.strokeStyle=INK;c.lineWidth=.9;c.stroke();dot(c,13.1,-1.9,.8,.8,'#111');dot(c,13.1,1.9,.8,.8,'#111')}
+  c.restore()}
+ // Few lines, because on iPhones the voice pauses the camera. The last one ends early enough for the picture to come back before the whistle.
+ const LINES=[[0,()=>'Whoa! Stop the game! Hands off the rods! We have a streaker on the field!'],[20,()=>pick(['Security is on the way. Security is not in a hurry.','Somebody get that man some pants.','This is the best cardio anyone in this building has had all year.'])],[47.8,()=>'Got him! Hands back on the rods.']];
+ function startStreak(){const{R,U}=G;whistle();ref.state='stop';ref.hist=[];stat('streaker! game stopped');note('streaker, game stopped');ev=[];pops.textContent='';woah=null;
+  const s=.98*U,px=95*U,side=Math.random()<.5?0:1,st={t:0,pt:0,said:0,beep:4,nextRise:1.5,caught:false,p:{x:side?R.x+R.w+20*U:R.x-20*U,y:R.y+R.h*rnd(.3,.7),a:side?Math.PI:0,ph:0},goal:{x:R.x+R.w/2,y:R.y+R.h/2},g:[0,1,2,3].map(i=>({x:R.x+R.w*(i%2?.92:.08),y:i<2?R.y-14*U:R.y+R.h+14*U,a:0,ph:i,down:0,wait:3+i*1.1})),dust:[]};
+  const inside=(o,m)=>{o.x=cl(o.x,R.x+m,R.x+R.w-m);o.y=cl(o.y,R.y+m,R.y+R.h-m)},turn=(o,ta,r)=>{let d=((ta-o.a+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;o.a+=cl(d,-r,r)};
+  st.step=dt=>{const p=st.p;if(st.t<47.5){
+    if(Math.hypot(st.goal.x-p.x,st.goal.y-p.y)<26*U){let b=null,bd=-1;for(let i=0;i<7;i++){const q={x:R.x+R.w*rnd(.09,.91),y:R.y+R.h*rnd(.13,.87)},d=Math.min(...st.g.map(g=>Math.hypot(g.x-q.x,g.y-q.y)))+.5*Math.hypot(q.x-p.x,q.y-p.y);if(d>bd){bd=d;b=q}}st.goal=b}
+    turn(p,Math.atan2(st.goal.y-p.y,st.goal.x-p.x)+.35*Math.sin(st.t*3),5*dt);const v=st.t>44?px*.55:px;p.x+=Math.cos(p.a)*v*dt;p.y+=Math.sin(p.a)*v*dt;p.ph+=dt*17;if(st.t>1.5)inside(p,16*U);
+    st.g.forEach((g,i)=>{if(st.t<g.wait)return;if(g.down>0){g.down-=dt;const v=70*U*Math.max(0,g.down-1);g.x+=Math.cos(g.a)*v*dt;g.y+=Math.sin(g.a)*v*dt;return inside(g,14*U)}
+     const lead=i%2?.5:.12,tx=p.x+Math.cos(p.a)*px*lead,ty=p.y+Math.sin(p.a)*px*lead;let ax=tx-g.x,ay=ty-g.y;const l=Math.hypot(ax,ay)||1;ax/=l;ay/=l;st.g.forEach(h=>{if(h!==g){const d=Math.hypot(g.x-h.x,g.y-h.y);if(d<34*U){ax+=(g.x-h.x)/d*.9;ay+=(g.y-h.y)/d*.9}}});
+     turn(g,Math.atan2(ay,ax),4.2*dt);const v=px*(st.t>44?1.05:.8);g.x+=Math.cos(g.a)*v*dt;g.y+=Math.sin(g.a)*v*dt;g.ph+=dt*14;if(st.t>g.wait+1)inside(g,14*U);
+     // just misses: the guard dives past and the streaker cuts away
+     if(st.t<44&&Math.hypot(g.x-p.x,g.y-p.y)<25*U){g.down=1.9;const o=p.a+(Math.sin(st.t*9)>0?1.4:-1.4);st.goal={x:cl(p.x+Math.cos(o)*90*U,R.x+R.w*.09,R.x+R.w*.91),y:cl(p.y+Math.sin(o)*90*U,R.y+R.h*.13,R.y+R.h*.87)}}})}
+   else if(st.t<51.5){st.g.forEach((g,i)=>{const an=i*Math.PI/2+.6,tx=p.x+Math.cos(an)*17*U,ty=p.y+Math.sin(an)*17*U;g.down=0;g.x+=(tx-g.x)*Math.min(1,dt*5);g.y+=(ty-g.y)*Math.min(1,dt*5);g.a=an+Math.PI;g.ph+=dt*20});p.ph+=dt*22;
+     if(st.t>47.8&&st.dust.length<70&&Math.random()<dt*30){const a=rnd(0,7);st.dust.push({x:p.x+Math.cos(a)*22*U,y:p.y+Math.sin(a)*22*U,vx:Math.cos(a)*22*U,vy:Math.sin(a)*22*U,b:0,r:rnd(5,10)*U})}}
+   else{ // carried off over the nearest sideline
+     const toTop=G.wide?p.y<R.y+R.h/2:false,ang=G.wide?(toTop?-Math.PI/2:Math.PI/2):(p.x<R.x+R.w/2?Math.PI:0);if(st.out===undefined)st.out=ang;const v=40*U;if(st.t>51.8){p.x+=Math.cos(st.out)*v*dt;p.y+=Math.sin(st.out)*v*dt}p.a=st.out+Math.PI/2;p.ph+=dt*15;
+     [[-13,-15],[13,-15],[-13,15],[13,15]].forEach(([l,f],i)=>{const g=st.g[i],tx=p.x+Math.cos(p.a)*l*U+Math.cos(st.out)*f*U,ty=p.y+Math.sin(p.a)*l*U+Math.sin(st.out)*f*U;g.x+=(tx-g.x)*Math.min(1,dt*7);g.y+=(ty-g.y)*Math.min(1,dt*7);g.a=st.out;g.ph+=dt*13})}
+   st.dust.forEach(d=>{d.b+=dt;d.x+=d.vx*dt;d.y+=d.vy*dt})};
+  st.draw=()=>{const p=st.p,k=cl((58.5-st.t)/1,0,1);c.save();c.beginPath();c.rect(G.X0,G.Y0,G.IW,G.IH);c.clip();c.globalAlpha=st.t>51.5?k:1;
+   const who=st.g.map((g,i)=>({o:g,k:'guard',i}));who.splice(st.t<47.5||st.t>51.5?4:0,0,{o:p,k:'streaker'});who.forEach(({o,k,i})=>{if(k==='guard'&&st.t<o.wait)return;body(o.x,o.y,o.a,s*(k==='guard'?1:1.14),o.ph,k,o.down>0?'down':i%2?'alt':'')});
+   st.dust.forEach(d=>{const a=cl(1-d.b/.9,0,1);if(a>0){c.globalAlpha=a*.85;dot(c,d.x,d.y,d.r*(1+d.b),d.r*(1+d.b),'#e9dfc8','rgba(90,70,40,.5)',U)}});c.restore();c.globalAlpha=1;
+   // scoreboard banner
+   const W=G.W,left=Math.ceil(STREAK_LEN-st.t),y=G.H-22*U;c.save();c.translate(W/2,y);c.fillStyle='rgba(8,10,14,.92)';c.strokeStyle='#ffd23a';c.lineWidth=2*U;c.beginPath();const bw=Math.min(W*.94,300*U);c.roundRect(-bw/2,-19*U,bw,38*U,7*U);c.fill();c.stroke();c.textAlign='center';c.textBaseline='middle';c.fillStyle=Math.floor(st.t*2)%2||st.t>50?'#ffd23a':'#ff5a5a';c.font=17*U+'px Anton,Impact,sans-serif';c.fillText(st.t<48?'STREAKER ON THE FIELD':'SECURITY GOT HIM',0,-6*U,bw*.92);c.fillStyle='#fff';c.font='900 '+10*U+'px Archivo,sans-serif';c.fillText(left>0?'Game stopped. Play restarts in '+left+' sec':'Restarting the camera',0,10*U,bw*.92);c.restore()};
+  streak=st}
+ function endStreak(resume){streak=null;dirty=true;if(!resume)return;note('streaker over, game on');whistle();ref.hist=[];ref.state='wait';stat('watching for goals')}
+
+ // ---- small scoreboard for the game being played; undone goals come off it ----
+ let shown='';
+ function score(){const n=S.cur.goals.filter(g=>g.team==='B').length,m=S.cur.goals.length-n,t=n+'-'+m;if(t===shown)return;shown=t;$('#sbB').textContent=n;$('#sbR').textContent=m}
+ // ---- if the screen can't keep up during play, hold the crowd still; if that doesn't help, it wasn't the crowd ----
+ let lite=false,pace={t:0,n:0,s:0},before=0,tested=false,logT=0;
+ function watchPace(dt,playing){if(!playing||dt>=.1){pace={t:0,n:0,s:pace.s};return}pace.t+=dt;pace.n++;if(pace.t<4)return;const fps=pace.n/pace.t;pace={t:0,n:0,s:0};
+  if(!lite&&!tested&&fps<45){before=fps;lite=true;stage.classList.add('lite')}
+  else if(lite&&!tested){tested=true;if(fps<before+6){lite=false;stage.classList.remove('lite')}note('screen '+before.toFixed(0)+' a second, crowd '+(lite?'held still: ':'was not the cause: ')+fps.toFixed(0))}
+  if((logT-=4)<=0){logT=60;note('screen '+fps.toFixed(0)+' a second, ball checks '+(scans/((performance.now()-scan0)/1000)).toFixed(0)+' a second')}}
+ let scans=0,scan0=0;
+
+ // ---- called on every frame by the camera loop; true while the stadium is up ----
+ function clear(){on=false;stage.classList.remove('show','ctl');document.body.classList.remove('showing');vid.style.transform=vid.style.width=vid.style.height='';fx.style.display='none';box.textContent=pops.textContent='';G=woah=null;key='';ev=[];brk=false;if(streak){streak=null;if(ref.state==='stop')ref.state=ref.auto?'wait':'off'}}
+ function tick(){const now=performance.now(),dt=Math.min(.1,(now-last)/1000||0);last=now;
+  // the picture has no size for a moment while the camera restarts; the stadium stays up through that
+  const want=!!(ref.quad&&(vid.videoWidth||on)&&!ref.mode&&!stage.classList.contains('off')&&(auto.phase==='intro'||ref.auto));
+  if(want&&!on){on=true;stage.classList.add('show');document.body.classList.add('showing')}else if(!want&&on)clear();
+  if(!on)return false;
+  if(vid.videoWidth){const k=[innerWidth,innerHeight,ref.tall,ref.swap,vid.videoWidth>vid.videoHeight].join();if(k!==key){key=k;ev=[];build();brk=false}
+   const vk=JSON.stringify(ref.quad)+ref.swap+vid.videoWidth;if(vk!==vkey){vkey=vk;warp()}}
+  if(!G)return true;
+  if(streak&&ref.state!=='stop')endStreak(false); // someone tapped a goal, undo or a new game
+  const cdOn=$('#cd').classList.contains('on'),playing=ref.auto&&!cdOn&&(ref.state==='wait'||ref.state==='live');
+  if(cdOn!==brk){brk=cdOn;ev=[];const g=S.cur.goals[S.cur.goals.length-1];if(cdOn&&g){pops.textContent='';if(!woah)prepAt=1;celebrate(g.team)}}
+  watchPace(dt,playing);
+  if(playing){if(!scan0){scan0=now;scans=0}clock+=dt;nextW-=dt;nextP-=dt;const mid=ref.state==='wait'||seen&&seen.x>.22&&seen.x<.78;
+   if(streakAt&&clock>=streakAt&&mid){streakAt=0;startStreak()}
+   else if(!pops.childElementCount&&mid){if(nextW<=0&&woah){nextW=rnd(...WOAH);playWoah();prepAt=now+6000}else if(nextP<=0){nextP=rnd(...POPCORN);popcorn()}}}
+  else scan0=0;
+  if(prepAt&&now>prepAt&&!woah&&!pops.childElementCount){prepAt=0;prepWoah()}
+  if(!ev.length&&!streak){if(dirty){dirty=false;c.clearRect(0,0,G.W,G.H);fx.style.display='none'}return true}
+  ev.forEach(e=>e.t+=dt);
+  if(streak){const st=streak;st.t+=dt;for(let r=dt;r>0;r-=1/60)st.step(Math.min(r,1/60));while(st.said<LINES.length&&st.t>=LINES[st.said][0])playQueue([['',LINES[st.said++][1]()]]);
+   const left=STREAK_LEN-st.t;if(left<3&&Math.ceil(left)<st.beep&&left>0){st.beep=Math.ceil(left);beep(st.beep===1?1046:880)}
+   st.nextRise-=dt;if(st.nextRise<=0&&left>5){st.nextRise=rnd(3,5);if(ev.length<2)rise(pick(G.secs))}if(left<=0&&(camOK()||left<-45)){endStreak(true);return true}}
+  if(now-lastFx<30)return true;lastFx=now;dirty=true;
+  fx.style.display='block';c.clearRect(0,0,G.W,G.H);ev=ev.filter(e=>e.t<e.len);ev.forEach(e=>e.draw(e.t));if(streak)streak.draw();return true}
+ let ctl=null;stage.addEventListener('click',()=>{if(!on)return;stage.classList.add('ctl');clearTimeout(ctl);ctl=setTimeout(()=>stage.classList.remove('ctl'),6000)});
+ return{tick,spot,score,scanned:()=>{scans++},newGame(){clock=0;nextW=rnd(12,25);nextP=rnd(...POPCORN);streakAt=Math.random()<STREAK_ODDS?rnd(...STREAK_AT):0;return streakAt},
+  test:{woah:id=>{if(id)prepWoah(G.secs.find(S=>S.id===id));else if(!woah)prepWoah();playWoah()},popcorn,streak:()=>{streakAt=.001},get g(){return G},get st(){return streak},get ev(){return ev},get clock(){return clock},get lite(){return lite},skip:s=>{if(streak)streak.t=s}}}
+})();
+window.__show=show;
+
 // ---- every frame ----
 let camShape='',fresh=true,frameT=0,frameOff=null,seen=null;
 function watchFrames(){const g=++cam.gen;if(!vid.requestVideoFrameCallback)return;fresh=false;frameOff=null;const f=(now,m)=>{if(g!==cam.gen)return;cam.last=performance.now();const t=(m.mediaTime||0)*1000;if(!m.mediaTime)frameT=now;else{if(frameOff===null||Math.abs(t+frameOff-now)>250)frameOff=now-t;frameT=t+frameOff}
   fresh=true;if(vid.srcObject)vid.requestVideoFrameCallback(f)};vid.requestVideoFrameCallback(f)}
 function loop(){if(!vid.srcObject){looping=false;return}requestAnimationFrame(loop);
  const shape=vid.videoWidth+'x'+vid.videoHeight;if(vid.videoWidth&&shape!==camShape){if(camShape&&ref.auto)relock(20);camShape=shape}
- if(vid.videoWidth){const cam=$('.cam'),t=$('.sbar.top').offsetHeight,bt=$('.sbar.bot').offsetHeight,AW=innerWidth,AH=Math.max(100,innerHeight-t-bt),ar=vid.videoWidth/vid.videoHeight;
+ const sh=show.tick();
+ if(vid.videoWidth&&!sh){const cam=$('.cam'),t=$('.sbar.top').offsetHeight,bt=$('.sbar.bot').offsetHeight,AW=innerWidth,AH=Math.max(100,innerHeight-t-bt),ar=vid.videoWidth/vid.videoHeight;
   let w=AW,h=w/ar;if(h>AH){h=AH;w=h*ar}cam.style.width=w+'px';cam.style.height=h+'px';cam.style.left=(AW-w)/2+'px';cam.style.top=(t+(AH-h)/2)+'px'}
- ov.width=ov.clientWidth;ov.height=ov.clientHeight;ox.clearRect(0,0,ov.width,ov.height);if(!ref.quad||!vid.videoWidth||auto.phase==='table')return;
- const OW=ov.width,OH=ov.height,{toImg}=maps(),P2=(u,v)=>{const[x,y]=hap(toImg,u,v);return[x*OW,y*OH]};
+ const cw=ov.clientWidth,ch=ov.clientHeight;if(ov.width!==cw||ov.height!==ch){ov.width=cw;ov.height=ch}ox.clearRect(0,0,ov.width,ov.height);if(!ref.quad||!vid.videoWidth||auto.phase==='table')return;
+ const OW=ov.width,OH=ov.height,{toImg}=maps(),P2=sh?show.spot:(u,v)=>{const[x,y]=hap(toImg,u,v);return[x*OW,y*OH]};
+ if(!sh){ // setup guides; the stadium view keeps the field clean
  const line=(a,b,c,w)=>{ox.strokeStyle=c;ox.lineWidth=w;ox.beginPath();ox.moveTo(...P2(...a));ox.lineTo(...P2(...b));ox.stroke()};
  ox.fillStyle='rgba(255,210,58,.08)';ox.strokeStyle='#ffd23a';ox.lineWidth=2;ox.beginPath();ref.quad.forEach(([x,y],i)=>i?ox.lineTo(x*OW,y*OH):ox.moveTo(x*OW,y*OH));ox.closePath();ox.fill();ox.stroke();
  for(let k=1;k<=8;k++)line([RU(k),0],[RU(k),1],RODT[k]==='B'?'rgba(80,120,255,.75)':'rgba(255,80,80,.75)',2);
- // goal mouths sit just past each end of the green; labels go outside the field
- [[0,-1,'#4f74ff','BLUE GOAL'],[1,1,'#ff5a5a','RED GOAL']].forEach(([u,dir,c,t])=>{line([u,.33],[u,.67],c,7);let[x,y]=P2(u+dir*.07,.5);if(x<20||y<20||x>OW-20||y>OH-20)[x,y]=P2(u-dir*.06,.85);
-  ox.font='bold 13px Archivo,sans-serif';ox.textAlign='center';ox.lineWidth=4;ox.strokeStyle='rgba(0,0,0,.8)';ox.strokeText(t,x,y);ox.fillStyle=c;ox.fillText(t,x,y)});
- const big=ref.mode==='corners';ref.quad.forEach(([x,y])=>{ox.fillStyle=big?'rgba(255,210,58,.35)':'transparent';ox.beginPath();ox.arc(x*OW,y*OH,big?26:0,0,7);ox.fill();if(!big)return;ox.fillStyle='#ffd23a';ox.beginPath();ox.arc(x*OW,y*OH,11,0,7);ox.fill();ox.strokeStyle='#000';ox.lineWidth=2;ox.stroke()});
- if(!ref.col||auto.phase==='ball')return;const now=performance.now();if(cam.want&&!camOK()){ref.lastSeen=now;return}const isNew=fresh;if(isNew){seen=scan();if(vid.requestVideoFrameCallback)fresh=false;else frameT=now}const b=seen;
- if(ref.men)for(let k=1;k<=8;k++)(ref.men[k]||[]).forEach(v=>{const[x,y]=P2(RU(k),v);ox.fillStyle=RODT[k]==='B'?'#6f8dff':'#ff6b6b';ox.beginPath();ox.arc(x,y,5,0,7);ox.fill()});
- if(b){ox.strokeStyle='#4ee07a';ox.lineWidth=3;ox.beginPath();ox.arc(b.ix*OW,b.iy*OH,12,0,7);ox.stroke();
+ // goal mouths sit just past each end of the green
+ line([0,.33],[0,.67],'#4f74ff',7);line([1,.33],[1,.67],'#ff5a5a',7);
+ const big=ref.mode==='corners';ref.quad.forEach(([x,y])=>{ox.fillStyle=big?'rgba(255,210,58,.35)':'transparent';ox.beginPath();ox.arc(x*OW,y*OH,big?26:0,0,7);ox.fill();if(!big)return;ox.fillStyle='#ffd23a';ox.beginPath();ox.arc(x*OW,y*OH,11,0,7);ox.fill();ox.strokeStyle='#000';ox.lineWidth=2;ox.stroke()})}
+ if(!ref.col||auto.phase==='ball')return;const now=performance.now();if(cam.want&&!camOK()){ref.lastSeen=now;return}const isNew=fresh;if(isNew){seen=scan();if(seen&&seen.smear){const H=ref.hist,z=H[H.length-1];if(ref.state!=='live'||!z||frameT-z.t>200)seen=null}show.scanned();if(vid.requestVideoFrameCallback)fresh=false;else frameT=now}const b=seen;
+ if(ref.men&&!sh)for(let k=1;k<=8;k++)(ref.men[k]||[]).forEach(v=>{const[x,y]=P2(RU(k),v);ox.fillStyle=RODT[k]==='B'?'#6f8dff':'#ff6b6b';ox.beginPath();ox.arc(x,y,5,0,7);ox.fill()});
+ if(b){ox.strokeStyle='#4ee07a';ox.lineWidth=3;ox.beginPath();ox.arc(...(sh?show.spot(b.x,b.y):[b.ix*OW,b.iy*OH]),12,0,7);ox.stroke();
   const H=ref.hist,z=H[H.length-1];if(isNew&&!(z&&z.x===b.x&&z.y===b.y&&frameT-z.t<45))H.push({t:frameT,x:b.x,y:b.y,men:ref.men});while(H.length>300||H.length&&frameT-H[0].t>5000)H.shift();ref.lastSeen=now;if(ref.state==='wait'&&ref.auto){ref.state='live';stat('ball in play')}}
  else if(ref.auto&&ref.state==='live'&&ref.hist.length&&now-ref.lastSeen>250){const H=ref.hist,l=H[H.length-1],gone=now-ref.lastSeen;
-  const end=l.x<.15?0:l.x>.85?1:-1,mouth=l.y>.12&&l.y<.88;
+  const near=l.x<.15?0:l.x>.85?1:-1,far=near<0?headedIn(H):-1,end=near>=0?near:far,mouth=far>=0||l.y>.12&&l.y<.88;
   if(end>=0&&mouth){// how fast was it heading into that end?
    let v=0;for(let i=H.length-2;i>=0;i--){if(l.t-H[i].t>=120){v=(l.x-H[i].x)/((l.t-H[i].t)/1000);break}}
-   const shot=end===0?v<-.35:v>.35,need=shot?600:2200;
-   if(gone>=need){const team=end===0?'R':'B';ref.state='cd';stat('goal! next ball after the whistle');note('goal '+team);addGoal(team,scorerFromHistory(team),false,'cam');ref.hist=[]}
+   const shot=end===0?v<-.35:v>.35,need=far>=0?1000:shot?600:2200;
+   if(gone>=need){const team=end===0?'R':'B';ref.state='cd';stat('goal! next ball after the whistle');note('goal '+team+(far>=0?' (fast shot, last seen '+Math.round((end?1-l.x:l.x)*100)+'% out)':''));addGoal(team,scorerFromHistory(team),false,'cam');ref.hist=[]}
    else stat('ball near the '+(end===0?'blue':'red')+' goal…')}
-  else if(gone>1500){ref.state='wait';stat('ball out of sight, waiting for it')}}
+  else if(gone>1500){note('ball lost, no goal: last seen '+Math.round(l.x*100)+'% along, '+Math.round(l.y*100)+'% across');ref.state='wait';stat('ball out of sight, waiting for it')}}
 }
 $('#ver').textContent='Version: '+VERSION;$('#camLog').textContent=camLog.slice().reverse().join('\n');
 render();loadClips();
